@@ -35,6 +35,11 @@ const server=http.createServer((req,res)=>{
             const iceServers=(options.iceServers||[]).filter(s=>s.username && s.username!=='peerjs');
 
             super({...options,iceServers,iceTransportPolicy:'relay'});
+            const stats={servers:iceServers.length,relay:0,remote:false,state:'new',remoteRelay:false};
+            (window.rtcStats ||= []).push(stats);
+            this.addEventListener('icecandidate',e=>{if(e.candidate?.type==='relay')stats.relay++});
+            this.addEventListener('signalingstatechange',()=>{if(this.remoteDescription){stats.remote=true;stats.remoteRelay=this.remoteDescription.sdp.includes('typ relay')}});
+            this.addEventListener('connectionstatechange',()=>{stats.state=this.connectionState});
           }
         };
       });
@@ -59,6 +64,22 @@ const server=http.createServer((req,res)=>{
     if(process.env.BACKUP){
       await host.route('**/peerjs.min.js',r=>r.abort());
       await phone.route('**/peerjs.min.js',r=>r.abort());
+    }
+    if(process.env.CANDIDATE){
+      for(const page of [phone,host]){
+        await page.route('**/backup.mjs*',r=>r.fulfill({contentType:'text/javascript',path:'backup.mjs'}));
+        await page.route('**/sobes/**',async r=>{
+          if(r.request().resourceType()!=='document')return r.fallback();
+          const response=await r.fetch();
+          const original=await response.text();
+          let html=fs.readFileSync('index.html','utf8');
+          for(const [key,field] of [['__METERED_APP__','meteredApp'],['__METERED_TURN_API_KEY__','meteredKey']]){
+            const value=original.split("const "+field+"='")[1].split("'")[0];
+            html=html.replace(key,value);
+          }
+          await r.fulfill({response,body:html});
+        });
+      }
     }
     await host.goto(process.env.RELAY_SITE ? url+'?build='+process.env.GITHUB_SHA : url);
     await host.evaluate(()=>document.fonts.ready);
@@ -142,5 +163,5 @@ const server=http.createServer((req,res)=>{
   }catch(e){
     for(const p of [host,phone])console.log((await p.locator('body').innerText()).slice(0,600));
     throw e;
-  }finally{await browser.close()}
+  }finally{for(const p of [host,phone])console.log('ICE stats',JSON.stringify(await p.evaluate(()=>window.rtcStats?.slice(-10))));await browser.close()}
 })().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>server.close());

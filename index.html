@@ -971,8 +971,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     }
   }
 
+  const buildId='__SOBES_BUILD__';
+  const buildQuery=/^[a-f0-9]{8}$/.test(buildId)?'v='+buildId:'';
   function inviteUrl(){
-    return location.origin+location.pathname+'?room='+appState.roomCode+(backupMode?'&via=mqtt':'')+
+    return location.origin+location.pathname+'?room='+appState.roomCode+(backupMode?'&via=mqtt':'')+(buildQuery?'&'+buildQuery:'')+
       (invitation?'#ticket='+encodeURIComponent(invitation):'');
   }
   // Only public, browser-scoped values. Never insert an account secret.
@@ -1074,9 +1076,17 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const active=discovery={rooms:[],opening:null};
     const alive=()=>discovery===active && current===generation&&!leaving;
     active.opening=(async()=>{
-      const {joinRoom,joinNostr}=await import('./backup.mjs');
+      const {joinRoom,joinNostr}=await import('./backup.mjs'+(buildQuery?'?'+buildQuery:''));
       if(!alive())return;
-      const config={appId:'kronarub.github.io/sobes-v1',rtcConfig:lastConfig||{iceServers:publicIce()}};
+      class DiscoveryPeer extends RTCPeerConnection{
+        constructor(options){
+          super(options);
+          this.addEventListener('signalingstatechange',()=>{if(this.remoteDescription)active.found=true});
+          this.addEventListener('icecandidate',e=>{if(e.candidate?.type==='relay')active.relay=true});
+          this.addEventListener('connectionstatechange',()=>{if(this.connectionState==='connected')active.linked=true});
+        }
+      }
+      const config={appId:'kronarub.github.io/sobes-v1',rtcConfig:lastConfig||{iceServers:publicIce()},rtcPolyfill:DiscoveryPeer};
       function listen(join,prefix){
         if(!alive()||typeof join!=='function')return;
         const room=join(config,appState.roomCode);
@@ -1091,7 +1101,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           if(!alive()||!hosting)return;
           const c=session(id);
           clientConns[c.peer]=c;
-          c.send({type:'HELLO'});
+          const greet=()=>{
+            if(alive()&&clientConns[c.peer]===c&&!c.playerId)c.send({type:'HELLO'});
+          };
+          greet();
+          for(const delay of [1200,3500,7500])setTimeout(greet,delay);
         });
         receive((raw,id)=>{
           if(!alive()||typeof raw!=='string')return;
@@ -1101,8 +1115,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           if(hosting){
             const c=clientConns[key];
             if(c?.open)handleHostIncoming(c,msg);
-          }else if(!hostConn && msg?.type==='HELLO'){
-            hostConn=session(id);
+          }else if(msg?.type==='HELLO'&&appState.peerStatus==='connecting'&&(!hostConn||hostConn.peer===key)){
+            hostConn ||= session(id);
             hostConn.send({type:'JOIN',playerId:identity.id,name:identity.name,key:identity.key});
           }else if(hostConn?.peer===key){
             if(msg?.type==='CLOSED'){
@@ -1119,8 +1133,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       }
       try{listen(joinRoom,'alt-')}catch{}
       const second=()=>{try{listen(joinNostr,'nostr-')}catch{}};
-      if(!active.rooms.length||hosting||retries>0)second();
-      else setTimeout(()=>{if(alive()&&!hostConn)second()},3500);
+      second();
       if(!active.rooms.length)throw Error('No signaling transport');
     })();
     try{await active.opening}catch(err){if(alive())dropBackup();throw err}
@@ -1134,10 +1147,13 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     render();
     const timeout=setTimeout(()=>{
       if(generation!==current||appState.peerStatus!=='connecting')return;
+      const report=discovery;
       dropBackup();
       if(!hosting&&reconnecting)return reconnectClient('Резервная связь прервалась.');
       appState.peerStatus='error';
-      appState.peerError='Ведущий не ответил за 25 секунд. Открой ссылку в Chrome или Safari. Попробуй другую сеть и нажми «Подключиться снова».';
+      appState.peerError=report?.linked?'[03] Канал открыт, но ведущий не подтвердил вход. Проверь код и повтори вход.':
+        report?.found?'[02] Устройства нашли друг друга, но WebRTC не подключился. Попробуй другую сеть.':
+        '[01] Нет ответа через MQTT и Nostr. Обнови страницу ведущего и проверь код комнаты.';
       render();
     },25000);
     try{
@@ -2313,7 +2329,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           <div class="roomcode">${appState.roomCode}</div>
           <button class="win-btn copy" id="btn-copy-link" ${ready?'':'disabled'} data-url="${escapeHtml(inviteUrl())}">${icon('copy',18)} Скопировать ссылку</button>
           ${appState.peerStatus==='error'?`<p class="err">${escapeHtml(appState.peerError)}</p><button class="win-btn" id="restart-host">Подключиться снова</button>`:''}
-          <p class="net">${ready?escapeHtml(backupMode&&g.players.some(p=>!p.isBot&&p.connId)?'Резервный вход · Телефон подключён':backupMode?'Резервный вход · Ждём подключения телефона':networkLabel):''}${invitation?' · Вход по QR или ссылке':''}</p>
+          <p class="net">${ready?escapeHtml(backupMode&&g.players.some(p=>!p.isBot&&p.connId)?'Резервный вход · Телефон подключён':backupMode?'Резервный вход · Ждём подключения телефона':networkLabel):''}${invitation?' · Вход по QR или ссылке':''}${buildQuery?' · '+buildId:''}</p>
           <div class="net-tools">${!backupMode?'<button id="alternate">Резервное подключение</button>':''}${relayButton()}</div>`}
       </section>
       <section class="sheet waiting">
@@ -2396,7 +2412,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const error=appState.peerStatus==='error';
       return `<section class="sheet stage">${getMascotSVG(95)}
         <h2>${retryTimer?'Возвращаем в игру…':error?'Не удалось подключиться':'Ищем комнату '+escapeHtml(appState.roomCode)+'…'}</h2>
-        ${backupMode?'<p>Резервный вход · MQTT и Nostr. Повторно сканировать QR не нужно.</p>':''}
+        ${backupMode?'<p>Резервный вход · MQTT и Nostr. Повторно сканировать QR не нужно.</p>'+(buildQuery?'<small>Версия '+buildId+'</small>':''):''}
         ${!backupMode&&!usingBackup&&!rejected?'<button id="try-backup" class="win-btn">Попробовать резервный вход</button>':''}
         ${error?`<p class="err">${escapeHtml(appState.peerError)}</p><button id="retry" class="win-btn go">Подключиться снова</button>${relayButton()}`:''}
         <button id="btn-back-menu" class="win-btn">К выбору комнаты</button></section>`;

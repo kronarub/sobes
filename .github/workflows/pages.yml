@@ -35,7 +35,7 @@ jobs:
           if(app && !/^[a-z0-9-]+$/.test(app))throw Error('Use only the Metered subdomain');
           if(key && (!/^[a-zA-Z0-9_.=+/-]+$/.test(key)||key.startsWith('sk_')))throw Error('Only a browser-safe TURN credential apiKey is allowed');
           if(!app || !key)throw Error('Missing Metered app or credential');
-          fs.writeFileSync('public/index.html',fs.readFileSync('index.html','utf8').replace('__TURN_ENDPOINT__',url).replace('__METERED_APP__',app).replace('__METERED_TURN_API_KEY__',key));
+          fs.writeFileSync('public/index.html',fs.readFileSync('index.html','utf8').replace('__SOBES_BUILD__',process.env.GITHUB_SHA.slice(0,8)).replace('__TURN_ENDPOINT__',url).replace('__METERED_APP__',app).replace('__METERED_TURN_API_KEY__',key));
           NODE
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

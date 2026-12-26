@@ -28,3 +28,15 @@ jobs:
           node-version: 22
       - run: sh bundle.sh
       - run: BACKUP=1 NOSTR=1 node browser-test.cjs
+
+  candidate-relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sh bundle.sh
+      - run: grep -nE 'rtcConfig|rtcPolyfill|andidate|imeout|turnConfig|iceServers' node_modules/trystero/src/{peer,strategy}.js || true
+      - run: CANDIDATE=1 RELAY_SITE=https://kronarub.github.io/sobes/ BACKUP=1 NOSTR=1 node browser-test.cjs
