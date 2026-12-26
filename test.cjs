@@ -68,12 +68,15 @@ function run(){
         continueStage();
         assert(!g.paused);
       }
+      assert.equal(cleanAnswer('😅👩🏽‍💻❤️1️⃣²√³①'),'');
+      assert.equal(cleanAnswer('Ёж < 3, а 5 > 2!'),'Ёж < 3, а 5 > 2!');
       const sample='шо ты лысый, плаки плаки?';
       assert.equal(countWords(sample),5);
       assert.deepEqual(tokenizeRussian(sample),['шо','ты','лысый',',','плаки','плаки','?']);
       assert.equal(phrase(tokenizeRussian(sample).map(text=>({text}))),sample);
       pausedSend(peers[0],{type:'SUBMIT_ICEBREAKER',slot:0,text:'мой кот купил себе завод'});
       for(const conn of peers){
+        for(const extra of ['😅','²','√'])send(conn,{type:'SUBMIT_ICEBREAKER',slot:0,text:sample+extra});
         send(conn,{type:'SUBMIT_ICEBREAKER',slot:0,text:'один два три четыре !'});
         assert.equal(g.icebreakerAnswers[conn.playerId].length,0);
         for(let slot=0;slot<4-round;slot++)

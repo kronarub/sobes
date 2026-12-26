@@ -609,6 +609,12 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     return String(text || '').toLowerCase().match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*|[^\s]/gu) || [];
   }
 
+  function cleanAnswer(text){
+    return text.normalize('NFC').replace(/[0-9#*]\uFE0F?\u20E3/gu,'')
+      .replace(/[\r\n\u2028\u2029]+/g,' ').replace(/\s/gu,' ')
+      .replace(/(?!(?=[\p{Script=Latin}\p{Script=Cyrillic}])[\p{Lu}\p{Ll}])[^0-9 .,!?;:…'"«»“”„‘’()\[\]{}<>+=_%#@&*\/\\—–-]/gu,'');
+  }
+
   function countWords(text) {
     return String(text).trim().split(/\s+/).filter(t=>/[\p{L}\p{N}]/u.test(t)).length;
   }
@@ -1912,7 +1918,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     if(data.type==='SUBMIT_ICEBREAKER' && g.phase==='icebreaker'){
       const list=g.icebreakerAnswers[id];
       if(data.slot!==list.length || list.length>=cfg.icebreakerCount ||
-        typeof data.text!=='string' || data.text.length>300 || /[\r\n\u2028\u2029]/.test(data.text) || countWords(data.text)<5)return;
+        typeof data.text!=='string' || data.text.length>300 || cleanAnswer(data.text)!==data.text || countWords(data.text)<5)return;
       list.push(data.text.trim());
       checkIcebreakerComplete();
     }else if(g.phase==='response' && data.type===(cfg.isFinal?'SUBMIT_FINAL_RESPONSE':'SUBMIT_RESPONSE')){
@@ -2850,6 +2856,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     }
 
     const prompt = g.icebreakerPrompts[id]?.[done] || 'Расскажи что-нибудь смешное!';
+    ui.iceDraft=cleanAnswer(ui.iceDraft).slice(0,300);
     const wc = countWords(ui.iceDraft);
     const ok = wc >= cfg.minWords;
     return `<section class="ph-panel ph-ice">
@@ -3203,8 +3210,15 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     if (iceInput) {
       iceInput.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.preventDefault()};
       iceInput.onbeforeinput=e=>{if(['insertLineBreak','insertParagraph'].includes(e.inputType))e.preventDefault()};
+      iceInput.oncompositionend=()=>iceInput.oninput({});
       iceInput.oninput = (e) => {
-        if(/[\r\n\u2028\u2029]/.test(iceInput.value))iceInput.value=iceInput.value.replace(/[\r\n\u2028\u2029]+/g,' ');
+        if(e.isComposing)return;
+        const raw=iceInput.value,clean=cleanAnswer(raw);
+        if(raw!==clean){
+          const pos=cleanAnswer(raw.slice(0,iceInput.selectionStart)).length;
+          iceInput.value=clean;
+          iceInput.setSelectionRange(pos,pos);
+        }
         q('ice-length').textContent=iceInput.value.length+'/300';
         appState.ui.iceDraft = e.target.value;saveTab();
         const wc = countWords(appState.ui.iceDraft);
