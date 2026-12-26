@@ -284,6 +284,16 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 .resume-row{display:flex;gap:10px;max-width:640px;margin:12px auto}
 .resume-row .go{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:clamp(15px,3vw,20px)}
 .resume-row [data-forget]{min-width:46px;font-size:24px}
+.nav{margin-bottom:0}
+.build-strip{width:min(1100px,92vw);margin:0 auto 12px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:13px;font-weight:750}
+.pad .build-strip{width:min(94%,560px);margin:6px auto 0}
+#build-info{display:inline-flex;align-items:center;min-height:38px;gap:8px;white-space:nowrap}
+#build-info code{font:700 13px ui-monospace,monospace;letter-spacing:.03em;padding:3px 8px;border:1.5px solid var(--ink);border-radius:8px;background:var(--paper)}
+#build-info:hover code{background:var(--lime)}
+#build-alert:not(:empty){padding:5px 9px;border-radius:8px;background:#ffdd82}
+#build-dialog{width:min(92vw,440px)}
+#build-dialog .go{width:100%;margin-bottom:12px}
+#build-dialog form button{width:100%}
 </style>
 </head>
 <body>
@@ -300,6 +310,16 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     <p><b>2. Пройди собеседование</b>Собери смешной ответ из чужих слов. Используй все цвета, чтобы заработать бонус. В финале нужно закончить две фразы.</p>
     <p><b>3. Выбери лучший ответ</b>Голосуй на телефоне. Чем ближе финал, тем дороже голос. После трёх раундов берём на работу того, у кого больше очков.</p>
     <form method="dialog"><button class="win-btn go">Понятно!</button></form>
+  </dialog>
+  <div class="build-strip">
+    <button id="build-info" aria-haspopup="dialog"><span id="build-number">Сборка</span><code id="build-id"></code></button>
+    <span id="build-alert" role="status"></span>
+  </div>
+  <dialog id="build-dialog" aria-labelledby="build-title">
+    <h2 id="build-title">Версия игры</h2>
+    <p id="build-local"></p><p id="build-remote"></p><p id="build-check" role="status"></p>
+    <button class="win-btn go" id="build-refresh">Обновить страницу</button>
+    <form method="dialog"><button class="win-btn">Закрыть</button></form>
   </dialog>
   <main id="app-root"></main>
 
@@ -973,6 +993,42 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   const buildId='__SOBES_BUILD__';
   const buildQuery=/^[a-f0-9]{8}$/.test(buildId)?'v='+buildId:'';
+  const buildNumber='__BUILD_NUMBER__',builtAt='__BUILD_TIME__';
+  const buildLabel=buildQuery?'Сборка №'+buildNumber:'Локальная сборка';
+  function buildComparison(){
+    const requested=new URLSearchParams(location.search).get('v');
+    const remote=appState.mode==='client'&&appState._clientMeta?.buildId;
+    const valid=id=>typeof id==='string'&&/^[a-f0-9]{8}$/.test(id);
+    const id=valid(remote)?remote:valid(requested)?requested:'';
+    const source=valid(remote)?'Ведущий':'Приглашение';
+    document.getElementById('build-alert').textContent=id&&id!==buildId?source+' · '+id+' · Версии отличаются':'';
+    document.getElementById('build-remote').textContent=id?source+' · '+id+(id===buildId?' · Версии совпадают':' · Версии отличаются'):'';
+  }
+  function setupBuild(){
+    const get=id=>document.getElementById(id);
+    get('build-number').textContent=buildLabel;
+    get('build-id').textContent=buildQuery?buildId:'DEV';
+    get('build-local').textContent=buildQuery?buildLabel+' · '+buildId+' · '+new Date(builtAt).toLocaleString('ru-RU'):'Локальная сборка без публикации';
+    get('build-info').onclick=async()=>{
+      buildComparison();
+      get('build-dialog').showModal();
+      if(!buildQuery)return;
+      get('build-check').textContent='Проверяем обновления…';
+      try{
+        const r=await fetch('./version.json?t='+Date.now(),{cache:'no-store',signal:AbortSignal.timeout(6000)});
+        const latest=await r.json();
+        if(!r.ok||!(/^[a-f0-9]{8}$/).test(latest.id))throw Error();
+        get('build-check').textContent=latest.id===buildId?'Открыта актуальная версия.':'На сайте доступна сборка №'+latest.number+' · '+latest.id+'. Обнови страницу на обоих устройствах.';
+      }catch{get('build-check').textContent='Не удалось проверить обновления. Игра продолжит работать.'}
+    };
+    get('build-refresh').onclick=()=>{
+      if(appState.mode==='host'&&canPause(appState.game)&&!confirm('При обновлении игра встанет на паузу. Продолжить?'))return;
+      saveTab();
+      const url=new URL(location.href);
+      url.searchParams.set('refresh',Date.now());
+      location.replace(url.href);
+    };
+  }
   function inviteUrl(){
     return location.origin+location.pathname+'?room='+appState.roomCode+(backupMode?'&via=mqtt':'')+(buildQuery?'&'+buildQuery:'')+
       (invitation?'#ticket='+encodeURIComponent(invitation):'');
@@ -1438,7 +1494,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const g = appState.game;
     const cfg = ROUND_CONFIG[g.round];
     return {
-      revision:g.revision,gameId:g.gameId,
+      revision:g.revision,gameId:g.gameId,buildId,
       phase: g.phase,
       round: g.round,
       roundTitle: cfg.title,
@@ -2230,6 +2286,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const root = document.getElementById('app-root');
     const pad=appState.mode==='client'||(appState.mode==='landing'&&/^[a-z0-9]{4}$/i.test(new URLSearchParams(location.search).get('room')||''));
     document.documentElement.classList.toggle('pad',pad);
+    buildComparison();
     document.getElementById('btn-home-nav').innerHTML=icon('logo',32)+'СОБЕС!';
     document.getElementById('how').innerHTML=icon('help',20)+'Как играть';
     document.getElementById('how').onclick=()=>document.getElementById('rules').showModal();
@@ -2329,7 +2386,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           <div class="roomcode">${appState.roomCode}</div>
           <button class="win-btn copy" id="btn-copy-link" ${ready?'':'disabled'} data-url="${escapeHtml(inviteUrl())}">${icon('copy',18)} Скопировать ссылку</button>
           ${appState.peerStatus==='error'?`<p class="err">${escapeHtml(appState.peerError)}</p><button class="win-btn" id="restart-host">Подключиться снова</button>`:''}
-          <p class="net">${ready?escapeHtml(backupMode&&g.players.some(p=>!p.isBot&&p.connId)?'Резервный вход · Телефон подключён':backupMode?'Резервный вход · Ждём подключения телефона':networkLabel):''}${invitation?' · Вход по QR или ссылке':''}${buildQuery?' · '+buildId:''}</p>
+          <p class="net">${ready?escapeHtml(backupMode&&g.players.some(p=>!p.isBot&&p.connId)?'Резервный вход · Телефон подключён':backupMode?'Резервный вход · Ждём подключения телефона':networkLabel):''}${invitation?' · Вход по QR или ссылке':''}</p>
           <div class="net-tools">${!backupMode?'<button id="alternate">Резервное подключение</button>':''}${relayButton()}</div>`}
       </section>
       <section class="sheet waiting">
@@ -2412,7 +2469,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const error=appState.peerStatus==='error';
       return `<section class="sheet stage">${getMascotSVG(95)}
         <h2>${retryTimer?'Возвращаем в игру…':error?'Не удалось подключиться':'Ищем комнату '+escapeHtml(appState.roomCode)+'…'}</h2>
-        ${backupMode?'<p>Резервный вход · MQTT и Nostr. Повторно сканировать QR не нужно.</p>'+(buildQuery?'<small>Версия '+buildId+'</small>':''):''}
+        ${backupMode?'<p>Резервный вход · MQTT и Nostr. Повторно сканировать QR не нужно.</p>':''}
         ${!backupMode&&!usingBackup&&!rejected?'<button id="try-backup" class="win-btn">Попробовать резервный вход</button>':''}
         ${error?`<p class="err">${escapeHtml(appState.peerError)}</p><button id="retry" class="win-btn go">Подключиться снова</button>${relayButton()}`:''}
         <button id="btn-back-menu" class="win-btn">К выбору комнаты</button></section>`;
@@ -2945,6 +3002,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   // Initial render
   window.addEventListener('DOMContentLoaded', () => {
+    setupBuild();
     window.addEventListener('storage',e=>{
       if(!leaving&&activeKey&&e.key===activeKey&&savedRoom(activeKey)?.owner!==owner)retireTab();
     });

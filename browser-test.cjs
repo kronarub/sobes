@@ -87,6 +87,12 @@ const server=http.createServer((req,res)=>{
       await host.setViewportSize({width,height:800});
       assert(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'layout overflow '+width);
     }
+    const live=process.env.RELAY_SITE&&!process.env.CANDIDATE;
+    const expected=live?process.env.GITHUB_SHA.slice(0,8):'DEV';
+    assert.equal(await host.textContent('#build-id'),expected);
+    await host.click('#build-info');
+    if(live)await host.getByText('Открыта актуальная версия.',{exact:true}).waitFor();
+    await host.click('#build-dialog form button');
     await host.click('#btn-create-host');
     await host.waitForSelector('#qr-container img:visible, #qr-container canvas:visible');
     const link=await host.getAttribute('#btn-copy-link','data-url');
@@ -103,6 +109,10 @@ const server=http.createServer((req,res)=>{
     }
     await phone.goto(process.env.RELAY_SITE ? link+'&build='+process.env.GITHUB_SHA : link);
     assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    assert.equal(await phone.textContent('#build-id'),expected);
+    if(live)assert.equal(new URL(link).searchParams.get('v'),expected);
+    assert.equal(await phone.textContent('#build-alert'),'');
+    console.log('Build labels verified on both screens',expected);
     await phone.fill('#input-join-name','Тест');
     await phone.tap('#btn-join-game');
     await host.waitForSelector('#btn-start-game:enabled');
@@ -159,6 +169,10 @@ const server=http.createServer((req,res)=>{
       console.log('Round',round,'passed');
     }
     await host.waitForSelector('#btn-play-again');
+    assert.equal(await phone.textContent('#build-id'),expected);
+    await phone.goto(url+'?room=TEST&v=00000000');
+    await phone.getByText(/Версии отличаются/).first().waitFor();
+    console.log('Mismatched invitation detected');
     assert.deepEqual(errors,[]);
   }catch(e){
     for(const p of [host,phone])console.log((await p.locator('body').innerText()).slice(0,600));
