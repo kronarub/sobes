@@ -22,7 +22,7 @@ const server=http.createServer((req,res)=>{
   const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
   const errors=[];
   for(const p of [host,phone]){
-    p.setDefaultTimeout(23000);
+    p.setDefaultTimeout(35000);
     p.on('pageerror',err=>{errors.push(err.name);console.log(err.name)});
     if(process.env.RELAY_SITE){
       p.on('response',r=>{
@@ -43,6 +43,19 @@ const server=http.createServer((req,res)=>{
     p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))});
   }
   try{
+    if(process.env.NOSTR){
+      for(const page of [phone,host])await page.addInitScript(()=>{
+        const Base=window.WebSocket;
+        window.WebSocket=class extends Base{
+          constructor(url,protocols){
+            if(String(protocols).includes('mqtt')||/mqtt|emqx|hivemq/i.test(url)){
+              window.blockedMQTT=true;
+              super('wss://127.0.0.1:1',protocols);
+            }else super(url,protocols);
+          }
+        };
+      });
+    }
     if(process.env.BACKUP){
       await host.route('**/peerjs.min.js',r=>r.abort());
       await phone.route('**/peerjs.min.js',r=>r.abort());
@@ -72,6 +85,10 @@ const server=http.createServer((req,res)=>{
     await phone.fill('#input-join-name','Тест');
     await phone.tap('#btn-join-game');
     await host.waitForSelector('#btn-start-game:enabled');
+    if(process.env.NOSTR){
+      assert(await phone.evaluate(()=>window.blockedMQTT));
+      console.log('PeerJS and MQTT unavailable, joined via Nostr');
+    }
     console.log('Connected via WebRTC');
     await host.click('#btn-start-game');
     for(let round=1;round<=3;round++){

@@ -1058,17 +1058,76 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     return {iceServers,iceTransportPolicy:'all'};
   }
 
-  // Alternate WebRTC signaling via Trystero's public MQTT brokers.
-  let backupRoom=null, backupMode=false, lastConfig=null;
+  // Keep the two discovery networks independent. Only the first host to
+  // respond gets JOIN. Keep gameplay on the selected WebRTC data channel.
+  let backupMode=false, lastConfig=null, discovery=null;
   function dropBackup(){
-    const room=backupRoom;
-    backupRoom=null;
-    if(room)Promise.resolve(room.leave()).catch(()=>{});
+    const active=discovery;
+    discovery=null;
+    for(const room of active?.rooms||[]){
+      try{Promise.resolve(room.leave()).catch(()=>{})}catch{}
+    }
+  }
+  async function listenForPlayers(identity=null){
+    if(discovery)return discovery.opening;
+    const hosting=!identity, current=generation;
+    const active=discovery={rooms:[],opening:null};
+    const alive=()=>discovery===active && current===generation&&!leaving;
+    active.opening=(async()=>{
+      const {joinRoom,joinNostr}=await import('./backup.mjs');
+      if(!alive())return;
+      const config={appId:'kronarub.github.io/sobes-v1',rtcConfig:lastConfig||{iceServers:publicIce()}};
+      function listen(join,prefix){
+        if(!alive()||typeof join!=='function')return;
+        const room=join(config,appState.roomCode);
+        active.rooms.push(room);
+        const [send,receive]=room.makeAction('sobes');
+        const session=id=>({
+          peer:prefix+id,open:true,
+          send(data){send(JSON.stringify(data),id).catch(()=>{})},
+          close(){this.open=false;this.send({type:'CLOSED'})}
+        });
+        room.onPeerJoin(id=>{
+          if(!alive()||!hosting)return;
+          const c=session(id);
+          clientConns[c.peer]=c;
+          c.send({type:'HELLO'});
+        });
+        receive((raw,id)=>{
+          if(!alive()||typeof raw!=='string')return;
+          let msg;
+          try{msg=JSON.parse(raw)}catch{return}
+          const key=prefix+id;
+          if(hosting){
+            const c=clientConns[key];
+            if(c?.open)handleHostIncoming(c,msg);
+          }else if(!hostConn && msg?.type==='HELLO'){
+            hostConn=session(id);
+            hostConn.send({type:'JOIN',playerId:identity.id,name:identity.name,key:identity.key});
+          }else if(hostConn?.peer===key){
+            if(msg?.type==='CLOSED'){
+              destroyPeer();forgetTab();appState.mode='landing';render();showToast('Ведущий закрыл подключение.');
+            }else handleClientIncoming(msg);
+          }
+        });
+        room.onPeerLeave(id=>{
+          if(!alive())return;
+          const key=prefix+id;
+          if(hosting)removeConnection(clientConns[key]);
+          else if(hostConn?.peer===key)reconnectClient('Потеряна связь с ведущим.');
+        });
+      }
+      try{listen(joinRoom,'alt-')}catch{}
+      const second=()=>{try{listen(joinNostr,'nostr-')}catch{}};
+      if(!active.rooms.length||hosting)second();
+      else setTimeout(()=>{if(alive()&&!hostConn)second()},3500);
+      if(!active.rooms.length)throw Error('No signaling transport');
+    })();
+    try{await active.opening}catch(err){if(alive())dropBackup();throw err}
   }
   async function startBackup(identity=null){
-    if(backupRoom||backupMode||leaving)return;
-    const hosting=!identity;
-    const current=generation;
+    if(backupMode||leaving)return;
+    const hosting=!identity,current=generation;
     backupMode=usingBackup=true;
     appState.peerStatus='connecting';
     appState.peerError='';
@@ -1078,56 +1137,16 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       dropBackup();
       if(!hosting&&reconnecting)return reconnectClient('Резервная связь прервалась.');
       appState.peerStatus='error';
-      appState.peerError='Нет ответа по резервному каналу. Попробуйте другую сеть или повторите вход.';
+      appState.peerError='Ведущий не ответил за 25 секунд. Открой ссылку в Chrome или Safari. Попробуй другую сеть и нажми «Подключиться снова».';
       render();
     },25000);
     try{
-      const {joinRoom}=await import('./backup.mjs');
-      if(current!==generation||appState.peerStatus!=='connecting')return;
-      const room=joinRoom({appId:'kronarub.github.io/sobes-v1',rtcConfig:lastConfig||{iceServers:publicIce()}},appState.roomCode);
-      backupRoom=room;
-      const [send,receive]=room.makeAction('sobes');
-      const session=id=>({
-        peer:'alt-'+id,open:true,
-        send(data){send(JSON.stringify(data),id).catch(()=>{})},
-        close(){this.open=false;this.send({type:'CLOSED'})}
-      });
-      const alive=()=>backupRoom===room && current===generation;
-      room.onPeerJoin(id=>{
-        if(!alive()||!hosting)return;
-        const c=session(id);
-        clientConns[c.peer]=c;
-        c.send({type:'HELLO'});
-      });
-      receive((raw,id)=>{
-        if(!alive()||typeof raw!=='string')return;
-        let msg;
-        try{msg=JSON.parse(raw)}catch{return}
-        const key='alt-'+id;
-        if(hosting){
-          const c=clientConns[key];
-          if(c?.open)handleHostIncoming(c,msg);
-        }else if(!hostConn && msg?.type==='HELLO'){
-          hostConn=session(id);
-          hostConn.send({type:'JOIN',playerId:identity.id,name:identity.name,key:identity.key});
-        }else if(hostConn?.peer===key){
-          if(msg.type==='CLOSED'){
-            destroyPeer();forgetTab();appState.mode='landing';render();showToast('Ведущий закрыл подключение.');
-          }else handleClientIncoming(msg);
-        }
-      });
-      room.onPeerLeave(id=>{
-        if(!alive())return;
-        const key='alt-'+id;
-        if(hosting)removeConnection(clientConns[key]);
-        else if(hostConn?.peer===key){
-          reconnectClient('Потеряна связь с ведущим.');
-        }
-      });
+      await listenForPlayers(identity);
+      if(current!==generation||!discovery)return;
       if(hosting){
         clearTimeout(timeout);
         appState.peerStatus='ready';
-        networkLabel='Резервный вход · Сканируйте обновлённый QR';
+        networkLabel='Резервный вход · Ждём подключения телефона';
         render();
       }
     }catch{
@@ -1136,7 +1155,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       dropBackup();
       if(!hosting&&reconnecting)return reconnectClient('Резервная связь прервалась.');
       appState.peerStatus='error';
-      appState.peerError='Не удалось запустить резервный канал. Проверьте сеть и повторите попытку.';
+      appState.peerError='Не удалось запустить резервный канал. Обнови страницу в обычном браузере.';
       render();
     }
   }
@@ -1211,6 +1230,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         if(current!==generation||backupMode)return;
         appState.peerStatus = 'ready';
         hostAttempts=0;
+        listenForPlayers().catch(()=>{});
         showToast(`Комната ${appState.roomCode} готова для P2P!`);
         render();
       });
@@ -1339,7 +1359,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const clientPeer=peer;
       setTimeout(()=>{
         if(peer===clientPeer && appState.peerStatus==='connecting'){
-          if(reconnecting)return reconnectClient('Ожидаем ведущего…');
+          if(reconnecting&&retries<2)return reconnectClient('Ожидаем ведущего…');
           destroyPeer();startBackup(identity);
         }
       },18000);
@@ -1359,15 +1379,19 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         });
         hostConn.on('data',msg=>{if(peer===clientPeer)handleClientIncoming(msg)});
         hostConn.on('close',()=>{
-          if(peer===clientPeer)reconnectClient('Потеряна связь с ведущим.');
+          if(peer!==clientPeer)return;
+          if(!appState._clientMeta&&!reconnecting){destroyPeer();return startBackup(identity)}
+          reconnectClient('Потеряна связь с ведущим.');
         });
         hostConn.on('error',()=>{
-          if(peer===clientPeer)reconnectClient('Ошибка канала связи.');
+          if(peer!==clientPeer)return;
+          if(!appState._clientMeta&&!reconnecting){destroyPeer();return startBackup(identity)}
+          reconnectClient('Ошибка канала связи.');
         });
       });
       peer.on('error',()=>{
         if(peer!==clientPeer||hostConn?.open)return;
-        if(!reconnecting){destroyPeer();return startBackup(identity)}
+        if(!reconnecting||retries>=2){destroyPeer();return startBackup(identity)}
         reconnectClient('Ведущий пока недоступен.');
       });
     }catch{reconnectClient('Не удалось установить соединение.')}
@@ -2289,7 +2313,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           <div class="roomcode">${appState.roomCode}</div>
           <button class="win-btn copy" id="btn-copy-link" ${ready?'':'disabled'} data-url="${escapeHtml(inviteUrl())}">${icon('copy',18)} Скопировать ссылку</button>
           ${appState.peerStatus==='error'?`<p class="err">${escapeHtml(appState.peerError)}</p><button class="win-btn" id="restart-host">Подключиться снова</button>`:''}
-          <p class="net">${ready?escapeHtml(networkLabel):''}${invitation?' · Вход по QR или ссылке':''}</p>
+          <p class="net">${ready?escapeHtml(backupMode&&g.players.some(p=>!p.isBot&&p.connId)?'Резервный вход · Телефон подключён':backupMode?'Резервный вход · Ждём подключения телефона':networkLabel):''}${invitation?' · Вход по QR или ссылке':''}</p>
           <div class="net-tools">${!backupMode?'<button id="alternate">Резервное подключение</button>':''}${relayButton()}</div>`}
       </section>
       <section class="sheet waiting">
@@ -2372,7 +2396,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const error=appState.peerStatus==='error';
       return `<section class="sheet stage">${getMascotSVG(95)}
         <h2>${retryTimer?'Возвращаем в игру…':error?'Не удалось подключиться':'Ищем комнату '+escapeHtml(appState.roomCode)+'…'}</h2>
-        ${backupMode?'<p>Резервный вход. Если комната не найдена, попроси ведущего включить резервное подключение и отсканируй новый QR.</p>':''}
+        ${backupMode?'<p>Резервный вход · Ищем ведущего через MQTT и Nostr. Повторно сканировать QR не нужно.</p>':''}
         ${error?`<p class="err">${escapeHtml(appState.peerError)}</p><button id="retry" class="win-btn go">Подключиться снова</button>${relayButton()}`:''}
         <button id="btn-back-menu" class="win-btn">К выбору комнаты</button></section>`;
     }
@@ -2693,7 +2717,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       button.disabled=true;
       report.textContent='Проверяем выдачу адреса TURN…';
       const ok=await probeRelay(lastConfig||{iceServers:publicIce()});
-      report.textContent=ok?'TURN выдал адрес.': 'За 10 секунд TURN не ответил. Прямая связь всё ещё возможна. Попробуйте одну сеть Wi-Fi.';
+      report.textContent=ok?'TURN выдал адрес этому устройству. Соединение с другим устройством проверяется при входе.': 'За 10 секунд TURN не ответил. Прямая связь всё ещё возможна. Попробуйте одну сеть Wi-Fi.';
       button.disabled=false;
     };
     const btnCopy = q('btn-copy-link');
