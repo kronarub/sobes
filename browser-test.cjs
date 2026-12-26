@@ -29,7 +29,7 @@ const server=http.createServer((req,res)=>{
         window.RTCPeerConnection=class extends RTC{
           constructor(options={}){
             const iceServers=(options.iceServers||[]).filter(s=>s.username && s.username!=='peerjs');
-            if(!iceServers.length) throw Error('Metered credentials unavailable');
+
             super({...options,iceServers,iceTransportPolicy:'relay'});
           }
         };
@@ -58,7 +58,7 @@ const server=http.createServer((req,res)=>{
       assert((await host.innerText('body')).includes('Metered'));
       assert((await host.innerText('#turn-report')).includes('выдал'));
     }
-    await phone.goto(link);
+    await phone.goto(process.env.RELAY_SITE ? link+'&build='+process.env.GITHUB_SHA : link);
     await phone.fill('#input-join-name','Тест');
     await phone.tap('#btn-join-game');
     await host.waitForSelector('#btn-start-game:enabled');

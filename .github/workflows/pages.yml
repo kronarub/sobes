@@ -17,12 +17,13 @@ jobs:
           node-version: 22
       - run: node test.cjs && node turn-test.mjs
       - if: github.ref == 'refs/heads/main'
+        run: sh bundle.sh
+      - if: github.ref == 'refs/heads/main'
         env:
-          METERED_APP: ${{ vars.METERED_APP }}
-          METERED_TURN_API_KEY: ${{ vars.METERED_TURN_API_KEY }}
+          METERED_APP: ${{ secrets.METERED_APP || vars.METERED_APP }}
+          METERED_TURN_API_KEY: ${{ secrets.METERED_TURN_API_KEY || vars.METERED_TURN_API_KEY }}
           TURN_ENDPOINT: ${{ vars.TURN_ENDPOINT }}
         run: |
-          sh bundle.sh
           mkdir public
           cp backup.mjs public/
           node <<'NODE'
@@ -33,6 +34,7 @@ jobs:
           console.log('Metered app configured:', Boolean(app), 'TURN browser key configured:', Boolean(key));
           if(app && !/^[a-z0-9-]+$/.test(app))throw Error('Use only the Metered subdomain');
           if(key && (!/^[a-zA-Z0-9_.=+/-]+$/.test(key)||key.startsWith('sk_')))throw Error('Only a browser-safe TURN credential apiKey is allowed');
+          if(!app || !key)throw Error('Missing Metered app or credential');
           fs.writeFileSync('public/index.html',fs.readFileSync('index.html','utf8').replace('__TURN_ENDPOINT__',url).replace('__METERED_APP__',app).replace('__METERED_TURN_API_KEY__',key));
           NODE
       - if: github.ref == 'refs/heads/main'
@@ -53,23 +55,12 @@ jobs:
       group: pages
       cancel-in-progress: false
     steps:
-      - name: Check Metered configuration locations without exposing values
-        env:
-          APP_VAR: ${{ vars.METERED_APP != '' }}
-          KEY_VAR: ${{ vars.METERED_TURN_API_KEY != '' }}
-          APP_SECRET: ${{ secrets.METERED_APP != '' }}
-          KEY_SECRET: ${{ secrets.METERED_TURN_API_KEY != '' }}
-          JSON_SECRET: ${{ secrets.TURN_ICE_SERVERS != '' }}
-          JSON_VAR: ${{ vars.TURN_ICE_SERVERS != '' }}
-        run: |
-          echo "Config flags — public $APP_VAR $KEY_VAR / private $APP_SECRET $KEY_SECRET / legacy JSON $JSON_VAR $JSON_SECRET"
       - uses: actions/configure-pages@v5
       - id: deployment
         uses: actions/deploy-pages@v4
 
   relay:
     needs: deploy
-    if: vars.METERED_APP != '' && vars.METERED_TURN_API_KEY != ''
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:

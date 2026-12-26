@@ -37,7 +37,7 @@
 ## Дополнительный TURN без собственного сервера
 
 1. Создайте бесплатный аккаунт [Metered Open Relay](https://www.metered.ca/tools/openrelay/). В TURN Server → Credentials создайте отдельную запись для игры.
-2. В [GitHub Actions → Variables](https://github.com/kronarub/sobes/settings/variables/actions) задайте `METERED_APP` (только часть до .metered.live) и `METERED_TURN_API_KEY` (только клиентский apiKey этой записи из Show API Key). Обе переменные попадут в публичный сайт, любой посетитель сможет расходовать квоту. Не используйте секрет аккаунта или ключ управления.
+2. В [GitHub Actions → Secrets](https://github.com/kronarub/sobes/settings/secrets/actions) задайте `METERED_APP` (только часть до .metered.live) и `METERED_TURN_API_KEY` (только клиентский apiKey этой записи из Show API Key). Обе переменные попадут в публичный сайт, любой посетитель сможет расходовать квоту. Не используйте секрет аккаунта или ключ управления.
 3. В [Actions](https://github.com/kronarub/sobes/actions/workflows/pages.yml) нажмите Run workflow для main. Теперь и ведущий, и телефоны запрашивают дополнительные адреса с UDP, TCP и TLS при создании подключения.
 
 ## Свой TURN по желанию
