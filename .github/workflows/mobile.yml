@@ -1,0 +1,22 @@
+name: Mobile WebRTC smoke test
+on:
+  workflow_dispatch:
+  push:
+    branches: [dev]
+    paths:
+      - index.html
+      - browser-test.cjs
+      - .github/workflows/mobile.yml
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - run: node browser-test.cjs

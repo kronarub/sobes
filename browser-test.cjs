@@ -1,0 +1,70 @@
+const {chromium}=require('playwright-core');
+const http=require('node:http');
+const fs=require('node:fs');
+const assert=require('node:assert/strict');
+const server=http.createServer((req,res)=>{
+  res.setHeader('content-type','text/html; charset=utf-8');
+  res.end(fs.readFileSync('index.html'));
+});
+(async()=>{
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url='http://127.0.0.1:'+server.address().port+'/';
+  const browser=await chromium.launch({channel:'chrome'});
+  const host=await browser.newPage();
+  const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
+  const errors=[];
+  for(const p of [host,phone]){
+    p.setDefaultTimeout(23000);
+    p.on('pageerror',err=>{errors.push(err.message);console.log(err.stack)});
+    p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))});
+  }
+  try{
+    await host.goto(url);
+    await host.click('#btn-create-host');
+    await host.waitForSelector('#qr-container img, #qr-container canvas');
+    const link=await host.getAttribute('#btn-copy-link','data-url');
+    console.log('QR created');
+    await host.click('[data-timer="0"]');
+    for(let i=0;i<2;i++)await host.click('#btn-add-bot');
+    await phone.goto(link);
+    await phone.fill('#input-join-name','Тест');
+    await phone.tap('#btn-join-game');
+    await host.waitForSelector('#btn-start-game:enabled');
+    console.log('Connected via WebRTC');
+    await host.click('#btn-start-game');
+    for(let round=1;round<=3;round++){
+      for(let i=0;i<4-round;i++){
+        await phone.waitForSelector('#ice-input');
+        await phone.fill('#ice-input','я очень люблю пить холодный чай');
+        await phone.tap('#btn-submit-ice');
+        await phone.waitForFunction(()=>!document.querySelector('#ice-input')?.value);
+      }
+      for(let i=0;i<(round===3?1:2);i++){
+        await phone.tap('#btn-start-for-me');
+        if(round===3){
+          await phone.tap('[data-select-slot=B]');
+          await phone.tap('#btn-start-for-me');
+        }
+        assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+        await phone.tap('#btn-submit-resp');
+        await phone.waitForFunction(()=>!document.querySelector('[data-tray-idx]'));
+        if(i===0&&round!==3)await phone.getByText('Вопрос собеседования 2/2').waitFor();
+      }
+      for(let i=0;i<(round===3?1:3);i++){
+        await phone.waitForSelector('[data-vote-target], .win-window:has-text("Твой ответ участвует"), .win-window:has-text("Голоса подсчитаны")');
+        if(await phone.locator('[data-vote-target]').count())await phone.locator('[data-vote-target]').first().tap();
+        await host.waitForSelector('#btn-next-matchup');
+        await phone.getByText('Голоса подсчитаны!').waitFor();
+        await host.click('#btn-next-matchup');
+        await phone.getByText('Голоса подсчитаны!').waitFor({state:'hidden'});
+      }
+      if(round<3)await host.click('#btn-next-round');
+      console.log('Round',round,'passed');
+    }
+    await host.waitForSelector('#btn-play-again');
+    assert.deepEqual(errors,[]);
+  }catch(e){
+    for(const p of [host,phone])console.log((await p.locator('body').innerText()).slice(0,600));
+    throw e;
+  }finally{await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>server.close());
