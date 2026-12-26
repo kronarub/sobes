@@ -26,6 +26,39 @@ function run(){
       }
       checkLocked();
       const send=(conn,data)=>handleHostIncoming(conn,{round,...data});
+      if(round===1){
+        const c=peers[0],player=g.players[0],messages=[];
+        c.open=true;c.send=m=>messages.push(m);
+        clientConns[c.peer]=c;
+        freezeStage('manual');
+        broadcastState();
+        const revision=g.revision;
+        const ack={type:'STATE_ACK',revision,paused:true};
+        handleHostIncoming(c,{...ack,revision:revision-1});
+        handleHostIncoming(c,{...ack,paused:false});
+        assert.equal(pauseStatus(player),'waiting');
+        messages.length=0;
+        handleHostIncoming(c,{type:'PING',revision:revision-1,paused:false});
+        assert.deepEqual(messages.map(m=>m.type),['PONG','STATE_SYNC']);
+        assert.equal(messages[1].payload.revision,revision);
+        assert.equal(messages[1].payload.paused,true);
+        assert.deepEqual(messages[1].payload.myPrompts,g.icebreakerPrompts[player.id]);
+        handleHostIncoming(c,ack);
+        assert.equal(pauseStatus(player),'ok');
+        c.confirmedAt-=16000;
+        assert.equal(pauseStatus(player),'waiting');
+        messages.length=0;
+        handleHostIncoming(c,{...ack,type:'PING'});
+        assert.deepEqual(messages.map(m=>m.type),['PONG']);
+        assert.equal(pauseStatus(player),'ok');
+        continueStage();
+        freezeStage('manual');broadcastState();
+        handleHostIncoming(c,ack);
+        assert.equal(pauseStatus(player),'waiting');
+        delete clientConns[c.peer];
+        assert.equal(pauseStatus(player),'offline');
+        continueStage();
+      }
       function pausedSend(conn,msg){
         freezeStage('manual');
         assert.equal(buildPersonalizedPayload(conn.playerId).paused,true);
