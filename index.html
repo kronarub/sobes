@@ -866,7 +866,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     activeKey='';rejected=false;
     clearTimeout(retryTimer);retryTimer=0;
     queued=null;resumeDraft=null;retries=hostAttempts=0;
-    reconnecting=usingBackup=false;
+    reconnecting=usingBackup=retryOnWake=false;
     try{sessionStorage.removeItem(snapshotKey)}catch{}
   }
   function canPause(g){
@@ -941,6 +941,12 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     }
     return false;
   }
+  let retryOnWake=false,hiddenAt=0;
+  function deferRetry(){
+    clearTimeout(retryTimer);retryTimer=0;
+    if(!retryOnWake)record('retry.deferred');
+    retryOnWake=true;
+  }
   function reconnectClient(message){
     if(leaving||appState.mode!=='client'||retryTimer)return;
     const a=appState;
@@ -949,7 +955,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(!resumeDraft&&a._clientMeta)resumeDraft={step:stepOf(a._clientMeta),ui:structuredClone(a.ui)};
     a.peerStatus='error';a.peerError=message;
     destroyPeer();
-    if(reconnecting && retries<12){
+    if(reconnecting&&document.hidden)deferRetry();
+    else if(reconnecting && retries<12){
       const delay=Math.min(3500,250*2**Math.min(4,retries++));
       record('retry.delay',delay);
       retryTimer=setTimeout(retryClient,delay);
@@ -959,13 +966,15 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   function retryClient(){
     rejected=false;clearTimeout(retryTimer);retryTimer=0;
     if(leaving||appState.mode!=='client')return;
+    if(document.hidden&&reconnecting)return deferRetry();
+    retryOnWake=false;
     if(navigator.onLine===false){
       retryTimer=setTimeout(retryClient,3000);return;
     }
     joinRoomP2P(appState.roomCode,appState.myName,usingBackup,true);
   }
   function restoreDraft(p){
-    retries=0;lastContact=Date.now();
+    retryOnWake=false;retries=0;lastContact=Date.now();
     clearTimeout(retryTimer);retryTimer=0;reconnecting=false;
     if(resumeDraft?.step===stepOf(p))Object.assign(appState.ui,resumeDraft.ui);
     resumeDraft=null;
@@ -1038,7 +1047,21 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   }
   function syncAfterSleep(){
     if(appState.mode==='client'){
-      if(retryTimer)retryClient();else heartbeat();
+      if(document.hidden||leaving||rejected)return;
+      if(retryOnWake||retryTimer){
+        retries=0;
+        record('retry.wake');
+        retryClient();
+      }else if(appState.peerStatus==='ready'&&Date.now()-lastContact>3800){
+        // Give a surviving connection one round trip before rebuilding it.
+        const at=lastContact,epoch=generation;
+        record('wake.probe',Date.now()-at);
+        heartbeat();
+        setTimeout(()=>{
+          if(!leaving&&!document.hidden&&epoch===generation&&lastContact===at&&!discovery?.switching&&appState.peerStatus==='ready')
+            reconnectClient('Восстанавливаем связь после перерыва…');
+        },1800);
+      }else heartbeat();
     }else if(appState.mode==='host'&&peer?.disconnected&&!peer.destroyed){
       try{peer.reconnect()}catch{}
     }
@@ -1065,7 +1088,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const row=[now,now-pageStart,attempt,appState.mode,code,value,link];
     if(!validLog(row))return;
     events.push(row);
-    if(events.length>350)events.shift();
+    if(events.length>350)events=logWindow(events);
     if(!writeLogTimer)writeLogTimer=setTimeout(flushLog,350);
   }
   function beginAttempt(code){
@@ -1084,6 +1107,17 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const protocol=['udp','tcp','tls'].includes(local?.relayProtocol)?local.relayProtocol:'unknown';
       record('pair.'+mode+'.'+protocol,Math.round((pair.currentRoundTripTime||0)*1000),n);
     }catch{}
+  }
+  function logWindow(rows){
+    // Preserve the timeline through bursts of ICE events.
+    const all=rows.filter(validLog);
+    const detail=r=>/^(ice\.|rtc\.|gather\.)/.test(r[4]);
+    const keep=new Set(all.filter(r=>!detail(r)).slice(-240));
+    for(const row of all.slice().reverse()){
+      if(keep.size>=350)break;
+      keep.add(row);
+    }
+    return all.filter(r=>keep.has(r));
   }
   function networkReport(){
     const ua=navigator.userAgent;
@@ -1183,13 +1217,17 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         username:'peerjs',credential:'peerjsp'}
     ];
   }
-  let turnRequest=null,turnAt=0;
+  let turnRequest=null,turnAt=0,previousTurn=null;
   function meteredServers(){
     if(turnRequest&&Date.now()-turnAt<45000){record('turn.reuse');return turnRequest}
     turnAt=Date.now();
     record('turn.request');
     const req=turnRequest=requestMetered();
-    req.then(list=>{record('turn.servers',list.length);if(!list.length&&turnRequest===req)turnRequest=null});
+    req.then(list=>{
+      record('turn.servers',list.length);
+      if(list.length)previousTurn={list,at:Date.now()};
+      else if(turnRequest===req)turnRequest=null;
+    });
     return req;
   }
   async function requestMetered(){
@@ -1256,7 +1294,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       }finally{clearTimeout(timeout)}
     }
     if(iceServers.length===2){
-      const extra=await meteredServers();
+      let extra=await meteredServers();
+      if(!extra.length&&previousTurn&&Date.now()-previousTurn.at<180000){
+        record('turn.reuse-after-error');
+        extra=previousTurn.list;
+      }
       if(extra.length){
         iceServers.splice(1,0,...extra);
         networkLabel='Прямое соединение + Metered и PeerJS';
@@ -1384,7 +1426,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     appState.peerError='';
     render();
     if(!hosting&&reconnecting)setTimeout(()=>{
-      if(generation===current&&appState.peerStatus==='connecting'&&discovery&&!discovery.found&&!discovery.relay&&!hostConn)
+      if(generation===current&&appState.peerStatus==='connecting'&&discovery&&!discovery.found&&!discovery.relay&&!hostConn&&!document.hidden)
         reconnectClient('Повторяем поиск ведущего…');
     },8500);
     const timeout=setTimeout(()=>{
@@ -3226,7 +3268,19 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     });
     window.addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
     document.addEventListener('visibilitychange',()=>{
-      if(document.hidden)saveTab();else syncAfterSleep();
+      if(document.hidden){
+        hiddenAt=Date.now();
+        saveTab();
+        if(appState.mode==='client'&&reconnecting&&retryTimer)deferRetry();
+      }else{
+        const elapsed=hiddenAt?Date.now()-hiddenAt:0;
+        hiddenAt=0;
+        if(appState.mode==='client'&&reconnecting&&!rejected&&appState.peerStatus==='connecting'&&elapsed>5000&&Date.now()-attemptStart>8500){
+          // An old timeout may still be queued after the browser thaws.
+          retryOnWake=true;
+        }
+        syncAfterSleep();
+      }
     });
     window.addEventListener('online',()=>{
       if(appState.mode==='host'&&!appState.isLocalDemo&&appState.peerStatus==='error'&&!leaving){

@@ -17,6 +17,30 @@ for(const [before,after] of [
   if(!src.includes(before))throw Error('Check Trystero strategy before bundling');
   src=src.replace(before,after);
 }
+// Several broker announcements may arrive in the same tick when a phone
+// wakes. Reserve work before awaiting ICE, per peer and relay.
+if(!src.includes('const gatheringOffers =')){
+  const start=src.indexOf('        if (pendingOffers[peerId]?.[clientId])');
+  const end=src.indexOf('        pendingOffers[peerId] ||= []',start);
+  if(start<0||end<0)throw Error('Check Trystero announcements before bundling');
+  src=src.slice(0,start)+`
+        const slot = JSON.stringify([peerId,clientId])
+        if (pendingOffers[peerId]?.[clientId] || gatheringOffers.has(slot)) return
+        gatheringOffers.add(slot)
+        let result
+        try {
+          result = await all([getOffers(1), sha1(topicPath(rootTopicPlaintext,peerId))])
+        } finally {
+          gatheringOffers.delete(slot)
+        }
+        const [[{peer,offer}],topic] = result
+        if (retired || connectedPeers[peerId]) {peer.destroy();return}
+`+src.slice(end)
+  src=src.replace('const pendingOffers = {}','const pendingOffers = {}; const gatheringOffers = new Set(); let retired = false')
+    .replace('delete occupiedRooms[appId][roomId]', 'retired = true; delete occupiedRooms[appId][roomId]')
+    .replace('if (peerId === selfId || connectedPeers[peerId])','if (retired || peerId === selfId || connectedPeers[peerId])')
+  if(!src.includes('let retired = false')||!src.includes('retired = true'))throw Error('Missing room cleanup')
+}
 fs.writeFileSync(path,src);
 // Non-trickle SDP: send once relay candidates are ready instead of waiting
 // 5 s per side for every unreachable server. A slow relay still has 5 s.
