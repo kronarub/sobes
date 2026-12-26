@@ -2834,8 +2834,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     if (done >= cfg.icebreakerCount) {
       return `<section class="ph-panel ph-wait" role="status">
         ${getMascotSVG(89)}
-        <h2>Слова собраны!</h2>
-        <p>Ждём остальных. Скоро тебе достанутся слова из чужих ответов.</p>
+        <h2>Отправлено</h2>
       </section>`;
     }
 
@@ -2869,8 +2868,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     if (done >= cfg.interviewCount) {
       return `<section class="ph-panel ph-wait" role="status">
         ${getMascotSVG(89)}
-        <h2>Ответы приняты!</h2>
-        <p>Как только все закончат, начнётся голосование.</p>
+        <h2>Отправлено</h2>
       </section>`;
     }
 
@@ -2957,7 +2955,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     const total=isHost?g.matchups.length:appState._clientMeta.matchupTotal;
     const next=current<total?'Следующие ответы':m.isFinal?'Узнать победителя':'Итоги раунда';
     const status=m.tallied?'Голоса подсчитаны!':screen?'Голосуйте на телефонах':voted?
-      (myVote?'Твой голос учтён!':'Отправлено'):canVote?'Выбери самый смешной ответ':'Твой ответ участвует. Сейчас выбирают другие.';
+      'Отправлено':canVote?'Выбери самый смешной ответ':'Твой ответ участвует. Сейчас выбирают другие.';
     return `
       <section class="win-window vt-view">
         <header class="vt-ribbon">
@@ -2970,7 +2968,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
         <div class="vt-papers" style="--vt-cols:${m.contenders.length}">
           ${m.contenders.map((c,i)=>{
             const mine=me===c.playerId&&!screen;
-            const picked=myVote===c.playerId;
+            const picked=myVote===c.playerId||(!isHost&&queued?.msg.matchupId===m.id&&queued.msg.targetPlayerId===c.playerId);
             const win=m.tallied&&max>0&&counts[i]===max;
             const letter='АБВ'[i];
             const count=counts[i];
