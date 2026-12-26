@@ -46,6 +46,7 @@ async function resumeGame(host,phone){
   await phone.waitForSelector('.paused');
   assert.equal(await phone.locator('#btn-resume,#btn-pause,#ice-input,[data-vote-target]').count(),0);
   assert.deepEqual(await phone.locator('[data-clock]').allTextContents(),await host.locator('[data-clock]').allTextContents());
+  await host.waitForSelector('#pause-sync [data-sync=ok]');
   await host.click('#btn-resume:enabled');
   await phone.locator('.paused').waitFor({state:'hidden'});
 }
@@ -65,6 +66,28 @@ async function closedTabs(browser,url){
     await h.click('[data-timer="120"]');
     for(let i=0;i<2;i++)await h.click('#btn-add-bot');
     await p.goto(link);
+    // Drop decoded snapshots only. Keep the actual data channel, PING and PONG alive.
+    await p.evaluate(()=>{
+      const connect=Peer.prototype.connect;
+      const probe=window.syncProbe={joins:0,block:false,dropped:0,pongs:0};
+      Peer.prototype.connect=function(...args){
+        probe.joins++;
+        const channel=connect.apply(this,args);
+        const on=channel.on;
+        channel.on=function(event,callback,...rest){
+          if(event!=='data')return on.call(this,event,callback,...rest);
+          return on.call(this,event,msg=>{
+            if(msg?.type==='PONG')probe.pongs++;
+            if(msg?.type==='STATE_SYNC'&&probe.block){
+              probe.dropped++;
+              return;
+            }
+            callback(msg);
+          },...rest);
+        };
+        return channel;
+      };
+    });
     await p.fill('#input-join-name',player);
     await p.tap('#btn-join-game');
     await roster(h);
@@ -73,8 +96,28 @@ async function closedTabs(browser,url){
     await p.tap('#btn-submit-ice');
     await p.getByText('Разминка 2/3',{exact:false}).first().waitFor();
     await p.fill('#ice-input',draft);
+    await p.evaluate(()=>{window.syncProbe.block=true});
     await h.click('#btn-pause');
-    await resumeGame(h,p);
+    await p.waitForFunction(()=>window.syncProbe.dropped>0);
+    await h.waitForSelector('#pause-sync [data-sync=waiting]');
+    let warning='';
+    h.once('dialog',async dialog=>{warning=dialog.message();await dialog.dismiss()});
+    await h.click('#btn-resume');
+    assert(warning.includes(player));
+    await h.waitForSelector('.paused');
+    assert.equal(await p.inputValue('#ice-input'),draft);
+    await p.evaluate(()=>{window.syncProbe.pongs=0;window.syncProbe.block=false});
+    await p.waitForSelector('.paused');
+    await h.waitForSelector('#pause-sync [data-sync=ok]');
+    assert.deepEqual(await p.locator('[data-clock]').allTextContents(),await h.locator('[data-clock]').allTextContents());
+    assert(await p.evaluate(()=>window.syncProbe.pongs>0));
+    await p.evaluate(()=>{window.syncProbe.block=true;window.syncProbe.dropped=0});
+    await h.click('#btn-resume');
+    await p.waitForFunction(()=>window.syncProbe.dropped>0);
+    await p.evaluate(()=>{window.syncProbe.block=false});
+    await p.waitForSelector('#ice-input');
+    assert.equal(await p.evaluate(()=>window.syncProbe.joins),1);
+    console.log('Missed pause and resume recovered by heartbeat, warning cancelled, ACK received, same data channel');
     assert.equal(await p.inputValue('#ice-input'),draft);
     console.log('Manual host pause blocked phone controls and retained active draft');
     const prompt=await p.innerText('.ph-ice h2');

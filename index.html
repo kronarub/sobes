@@ -276,6 +276,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 .paused{max-width:680px;margin:3vh auto;overflow-wrap:anywhere}
 .paused .go{margin-top:20px;max-width:360px}
 .paused p{line-height:1.55}
+#pause-sync{margin:18px auto 0;max-width:470px}
+#pause-sync [data-sync]{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #28244333;padding:8px 0;font-size:16px}
+#pause-sync>b{display:block;margin-bottom:12px}
+#pause-sync [data-sync] span{font-weight:700;color:#984126}
+#pause-sync [data-sync=ok] span{color:#196640}
 .resume-row{display:flex;gap:10px;max-width:640px;margin:12px auto}
 .resume-row .go{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:clamp(15px,3vw,20px)}
 .resume-row [data-forget]{min-width:46px;font-size:24px}
@@ -937,10 +942,25 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     queuedSent=Date.now();
     try{hostConn.send(queued.msg)}catch{reconnectClient('Нет подтверждения от ведущего.')}
   }
+  // Acknowledge only a snapshot that made it through rendering. A clock tick
+  // is never proof that the corresponding game state was applied.
+  let appliedRevision=0;
+  function reportRevision(type){
+    hostConn.send({type,revision:appliedRevision,paused:!!appState.game.paused});
+  }
+  function acknowledgeState(p){
+    appliedRevision=p.revision||0;
+    if(appliedRevision&&hostConn?.open)try{reportRevision('STATE_ACK')}catch{}
+  }
   function heartbeat(){
+    if(!leaving&&appState.mode==='host'&&appState.game.paused)refreshConfirmations();
+    if(!leaving&&appState.mode==='client'&&appState.peerStatus==='connecting'&&hostConn?.open){
+      try{reportRevision('PING')}catch{}
+      return;
+    }
     if(leaving||appState.mode!=='client'||appState.peerStatus!=='ready')return;
     if(!hostConn?.open||Date.now()-lastContact>19000)return reconnectClient('Ведущий не отвечает.');
-    try{hostConn.send({type:'PING'})}catch{return reconnectClient('Связь прервалась.')}
+    try{reportRevision('PING')}catch{return reconnectClient('Связь прервалась.')}
     if(queued&&Date.now()-queuedSent>3000)resendQueued();
   }
   function syncAfterSleep(){
@@ -1295,7 +1315,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     appState.roomCode = cleanCode;
     appState.myName = cleanName;
     resetGameToLobby();
-    appState._clientMeta=null;
+    appState._clientMeta=null;appliedRevision=0;
     const storageKey='sobes:'+cleanCode;
     let identity=resume?appState.identity:null;
     if(!identity)try{identity=JSON.parse(sessionStorage.getItem(storageKey))}catch{}
@@ -1378,7 +1398,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const g = appState.game;
     const cfg = ROUND_CONFIG[g.round];
     return {
-      gameId:g.gameId,
+      revision:g.revision,gameId:g.gameId,
       phase: g.phase,
       round: g.round,
       roundTitle: cfg.title,
@@ -1406,24 +1426,16 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     };
   }
 
+  function sendSnapshot(conn,id){
+    if(conn?.open)try{conn.send({type:'STATE_SYNC',payload:buildPersonalizedPayload(id)})}catch{}
+  }
   function broadcastState() {
+    const g=appState.game;
+    g.revision=(g.revision||0)+1;
     saveTab();
-    if (appState.isLocalDemo) {
-      render();
-      return;
+    if(!appState.isLocalDemo)for(const p of g.players){
+      if(!p.isBot&&p.connId)sendSnapshot(clientConns[p.connId],p.id);
     }
-    appState.game.players.forEach(p => {
-      if (p.isBot || !p.connId) return;
-      const conn = clientConns[p.connId];
-      if (conn && conn.open) {
-        try {
-          conn.send({
-            type: 'STATE_SYNC',
-            payload: buildPersonalizedPayload(p.id),
-          });
-        } catch (_) {}
-      }
-    });
     render();
   }
 
@@ -1474,7 +1486,22 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
     const id=conn ? conn.playerId : appState.myPlayerId;
     if(!g.players.some(p=>p.id===id && (conn ? p.connId===conn.peer : p.isHostLocal)))return;
-    if(data.type==='PING'){try{conn?.send({type:'PONG'})}catch{}return}
+    if(conn&&(data.type==='PING'||data.type==='STATE_ACK')){
+      const matches=data.revision===g.revision&&data.paused===!!g.paused;
+      if(matches){
+        conn.confirmedRevision=g.revision;
+        conn.confirmedAt=Date.now();
+      }
+      if(data.type==='PING'){
+        try{conn.send({type:'PONG',revision:g.revision,seconds:g.timeLeft})}catch{}
+        if(!matches){
+          conn.confirmedRevision=0;
+          sendSnapshot(conn,id);
+        }
+      }
+      if(g.paused)refreshConfirmations();
+      return;
+    }
     if(g.paused)return;
     if(data.round!==g.round || (data.gameId && data.gameId!==g.gameId))return;
     const cfg=ROUND_CONFIG[g.round];
@@ -1515,7 +1542,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   function handleClientIncoming(msg) {
     lastContact=Date.now();
-    if(msg?.type==='PONG')return;
+    if(msg?.type==='PONG'||msg?.type==='CLOCK'){
+      if(!appState.game.paused&&Number.isFinite(msg.seconds)&&
+         (msg.revision===appliedRevision||!msg.revision))updateTimer(msg.seconds);
+      return;
+    }
     if(msg?.type==='END_ROOM'){
       destroyPeer();forgetTab();appState.mode='landing';
       history.replaceState(null,'',location.pathname);
@@ -1526,8 +1557,9 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       try{sessionStorage.removeItem(snapshotKey)}catch{}
       appState.peerStatus='error';appState.peerError=msg.reason;render();return;
     }
-    if(msg?.type==='CLOCK'){if(!appState.game.paused)updateTimer(msg.seconds);return;}
-    if(msg?.type!=='STATE_SYNC')return;
+
+    if(msg?.type!=='STATE_SYNC'||!msg.payload)return;
+    if(msg.payload.revision&&msg.payload.revision<appliedRevision)return;
     appState.peerStatus='ready';
     if(!appState._clientMeta)try{sessionStorage.setItem('sobes:'+appState.roomCode,JSON.stringify(appState.identity))}catch{}
     const p = msg.payload;
@@ -1551,7 +1583,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     appState.game.currentMatchupIdx = 0;
     appState.game.lastRoundDeltas = p.lastRoundDeltas || {};
     appState._clientMeta = p;
-    if(editing){saveTab();return;}
+    if(editing){saveTab();acknowledgeState(p);return;}
 
 
     if (prevPhase !== p.phase) {
@@ -1567,6 +1599,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       appState.ui.hasVotedMatchupId = p.currentMatchup.votes[appState.myPlayerId]?p.currentMatchup.id:null;
     }
     render();
+    acknowledgeState(p);
   }
 
   // =========================================================================
@@ -1651,7 +1684,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       updateTimer(Math.max(0,Math.ceil((deadline-Date.now())/1000)));
       if(appState.game.timeLeft>0)saveTab();
       for(const c of Object.values(clientConns)){
-        try{if(c.open && c.playerId)c.send({type:'CLOCK',seconds:appState.game.timeLeft})}catch{}
+        try{if(c.open && c.playerId)c.send({type:'CLOCK',revision:appState.game.revision,seconds:appState.game.timeLeft})}catch{}
       }
       if (appState.game.timeLeft <= 0) {
         clearInterval(timerInterval);
@@ -2270,17 +2303,46 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         </div>
       </section></div>`;
   }
+  function pauseStatus(p){
+    const c=clientConns[p.connId];
+    if(!c?.open)return 'offline';
+    if(c.confirmedRevision!==appState.game.revision)return 'waiting';
+    return Date.now()-c.confirmedAt<15000?'ok':'waiting';
+  }
+  function pausePeople(){
+    return appState.game.players.filter(p=>!p.isBot&&!p.isHostLocal);
+  }
+  function confirmationList(){
+    const people=pausePeople();
+    const count=people.filter(p=>pauseStatus(p)==='ok').length;
+    const labels={ok:'✓ Пауза подтверждена',waiting:'Ждём подтверждения',offline:'Нет связи'};
+    return `<b>Подтвердили паузу · ${count} из ${people.length}</b>`+people.map(p=>{
+      const state=pauseStatus(p);
+      return `<div data-sync="${state}"><strong>${escapeHtml(p.name)}</strong><span>${labels[state]}</span></div>`;
+    }).join('');
+  }
+  function refreshConfirmations(){
+    const box=document.getElementById('pause-sync');
+    if(box){
+      const html=confirmationList();
+      if(box.innerHTML!==html)box.innerHTML=html;
+    }
+  }
+  function requestContinue(){
+    const pending=pausePeople().filter(p=>pauseStatus(p)!=='ok');
+    if(pending.length&&!confirm('Паузу ещё не подтвердили — '+pending.map(p=>p.name).join(', ')+'. Продолжить без них?'))return;
+    continueStage();
+  }
   function pauseView(host){
     const g=appState.game;
-    const people=g.players.filter(p=>!p.isBot&&!p.isHostLocal);
-    const connected=people.filter(p=>p.connId).length;
+    const people=host?pausePeople():[];
     const reason=g.paused==='restore'?'Комната восстановлена':g.paused==='network'?'Перерыв из-за связи':'Игра на паузе';
     return `<section class="sheet stage paused" role="status">
       <div class="cap">Раунд ${g.round} · ${g.phase==='voting'?'Голосование':g.phase==='icebreaker'?'Разминка':'Собеседование'}</div>
       ${getMascotSVG(110)}
       <h2>${host?reason:'Игра на паузе'}</h2>
       ${g.timeLeft?'<b>Осталось <span data-clock>'+g.timeLeft+'с</span></b>':''}
-      ${host?`${people.length?`<p>На связи ${connected} из ${people.length} · ${people.map(p=>(p.connId?'✓ ':'… ')+escapeHtml(p.name)).join(' · ')}</p>`:''}
+      ${host?`${people.length?`<div id="pause-sync" aria-live="polite">${confirmationList()}</div>`:''}
         <button id="btn-resume" class="win-btn go" ${!appState.isLocalDemo&&appState.peerStatus!=='ready'?'disabled':''}>▶ Продолжить</button>`:
         '<p>Ждём ведущего. Твой прогресс сохранён.</p>'}
     </section>`;
@@ -2665,7 +2727,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if (btnStart) btnStart.onclick = () => startRound(1);
 
     if(q('btn-pause'))q('btn-pause').onclick=()=>{freezeStage('manual');broadcastState()};
-    if(q('btn-resume'))q('btn-resume').onclick=continueStage;
+    if(q('btn-resume'))q('btn-resume').onclick=requestContinue;
     // Host skip
     const btnSkip = q('btn-host-skip');
     if (btnSkip) btnSkip.onclick = () => {
