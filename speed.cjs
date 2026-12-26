@@ -43,5 +43,25 @@ let phase='setup';
   phase='reload';t=Date.now();await phone.reload();await ready();
   phase='offline';await phone.context().setOffline(true);await phone.waitForTimeout(2400);
   t=Date.now();await phone.context().setOffline(false);await ready();
+  phase='log';
+  await phone.click('#network-log');
+  const log=await phone.inputValue('#log-text');
+  assert(log.includes('network.offline')&&log.includes('network.online')&&log.includes('client.join'));
+  assert(log.includes(channel.toLowerCase()+'.ready')&&log.includes('ice.relay'));
+  assert(!/Скорость|https?:|turn:|credential|apiKey|[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+/i.test(log));
+  const pending=phone.waitForEvent('download');
+  await phone.click('#log-save');
+  const download=await pending;
+  assert.equal(download.suggestedFilename(),'sobes-network.txt');
+  assert(fs.readFileSync(await download.path(),'utf8').includes('client.retry'));
+  await phone.evaluate(()=>{
+    Object.defineProperty(navigator,'canShare',{value:()=>true});
+    Object.defineProperty(navigator,'share',{value:async d=>{window.shared=await d.files[0].text()}});
+  });
+  await phone.click('#log-share');
+  await phone.waitForFunction(()=>window.shared?.includes('client.retry'));
+  await phone.click('#log-clear');
+  assert(!(await phone.inputValue('#log-text')).includes('client.retry'));
+  console.log('Log survived reload, redaction, download, simulated share and clear passed');
  }finally{await browser.close()}
 })().catch(err=>{console.error(channel,phase,err.name,err.stack.match(/speed.cjs:\d+/)?.[0]);process.exitCode=1});

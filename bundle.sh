@@ -8,6 +8,8 @@ const fs=require('node:fs');
 const path='node_modules/trystero/src/strategy.js';
 let src=fs.readFileSync(path,'utf8');
 for(const [before,after] of [
+  ['const announceTimeouts = []','const announceTimeouts = [], announced = []'],
+  ['          announceIntervals[i]\n        )','          announced[i] ? announceIntervals[i] : 1250\n        )\n        announced[i] = true'],
   ['const poolSize = 20','const poolSize = 0'],
   ['announceIntervals[clientId] * 0.9','Math.max(14000, announceIntervals[clientId] * 0.9)']
 ]){

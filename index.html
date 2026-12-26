@@ -294,6 +294,14 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 #build-dialog{width:min(92vw,440px)}
 #build-dialog .go{width:100%;margin-bottom:12px}
 #build-dialog form button{width:100%}
+#network-log,.log-tools button,#send-log{min-height:40px;text-decoration:underline;font-weight:750}
+#network-log{margin-left:auto}
+#build-alert:empty{display:none}
+#log-dialog{width:min(94vw,620px);max-width:94vw;max-height:92dvh}
+#log-dialog p{font-size:14px}
+#log-text{width:100%;height:28dvh;background:var(--ink);color:var(--paper);font:12px/1.5 monospace;border-radius:12px;padding:12px;resize:vertical;white-space:pre}
+.log-tools{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:14px;gap:8px;margin:6px 0}
+#log-dialog .go,#log-dialog form button{width:100%;margin-top:8px}
 </style>
 </head>
 <body>
@@ -313,8 +321,17 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   </dialog>
   <div class="build-strip">
     <button id="build-info" aria-haspopup="dialog"><span id="build-number">Сборка</span><code id="build-id"></code></button>
+    <button id="network-log">Лог связи</button>
     <span id="build-alert" role="status"></span>
   </div>
+  <dialog id="log-dialog" aria-labelledby="log-title">
+    <h2 id="log-title">Лог связи</h2>
+    <p>До 350 событий за последние сутки. Без имён, ответов, кода комнаты, сетевых адресов и ключей. Хранится в этом браузере.</p>
+    <textarea id="log-text" readonly aria-label="События подключения" spellcheck="false"></textarea>
+    <button class="win-btn go" id="log-share">Поделиться логом</button>
+    <div class="log-tools"><button id="log-copy">Копировать</button><button id="log-save">Скачать .txt</button><button id="log-clear">Очистить</button></div>
+    <form method="dialog"><button class="win-btn">Закрыть</button></form>
+  </dialog>
   <dialog id="build-dialog" aria-labelledby="build-title">
     <h2 id="build-title">Версия игры</h2>
     <p id="build-local"></p><p id="build-remote"></p><p id="build-check" role="status"></p>
@@ -934,6 +951,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     destroyPeer();
     if(reconnecting && retries<12){
       const delay=Math.min(3500,250*2**Math.min(4,retries++));
+      record('retry.delay',delay);
       retryTimer=setTimeout(retryClient,delay);
     }
     render();
@@ -979,7 +997,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       return;
     }
     if(leaving||appState.mode!=='client'||appState.peerStatus!=='ready')return;
-    if(!hostConn?.open||Date.now()-lastContact>8500)return reconnectClient('Ведущий не отвечает.');
+    if(!hostConn?.open||Date.now()-lastContact>8500){record('heartbeat.lost',Date.now()-lastContact);return reconnectClient('Ведущий не отвечает.')}
     try{reportRevision('PING')}catch{return reconnectClient('Связь прервалась.')}
     if(queued&&Date.now()-queuedSent>3000)resendQueued();
   }
@@ -995,6 +1013,92 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   const buildQuery=/^[a-f0-9]{8}$/.test(buildId)?'v='+buildId:'';
   const buildNumber='__BUILD_NUMBER__',builtAt='__BUILD_TIME__';
   const buildLabel=buildQuery?'Сборка №'+buildNumber:'Локальная сборка';
+  // Only fixed event codes, enums and numerical timings enter the log.
+  const logKey='sobes:network:v1';
+  const pageStart=Date.now();
+  let events=[],writeLogTimer,attemptStart=0,attempt=0,rtcCounter=0;
+  const validLog=row=>Array.isArray(row)&&row.length===7&&Number.isFinite(row[0])&&row[0]>Date.now()-86400000
+    &&row.slice(1,3).every(Number.isFinite)&&['client','host','landing'].includes(row[3])
+    &&/^[a-z_.-]{1,42}$/.test(row[4])&&row.slice(5).every(Number.isFinite);
+  function flushLog(){
+    clearTimeout(writeLogTimer);writeLogTimer=null;
+    try{localStorage.setItem(logKey,JSON.stringify(events.slice(-350)))}catch{}
+  }
+  function record(code,value=0,link=0){
+    if(typeof window==='undefined'||!window.location)return;
+    const now=Date.now();
+    const row=[now,now-pageStart,attempt,appState.mode,code,value,link];
+    if(!validLog(row))return;
+    events.push(row);
+    if(events.length>350)events.shift();
+    if(!writeLogTimer)writeLogTimer=setTimeout(flushLog,350);
+  }
+  function beginAttempt(code){
+    attemptStart=Date.now();attempt++;record(code);
+  }
+  const routeName=id=>id?.startsWith('nostr-')?'nostr':id?.startsWith('alt-')?'mqtt':'peerjs';
+  async function logPair(pc,n=0){
+    try{
+      const stats=await pc.getStats();
+      const list=Array.from(stats.values());
+      const transport=list.find(r=>r.type==='transport'&&r.selectedCandidatePairId);
+      const pair=stats.get(transport?.selectedCandidatePairId)||list.find(r=>r.type==='candidate-pair'&&r.nominated&&r.state==='succeeded');
+      if(!pair)return;
+      const local=stats.get(pair.localCandidateId),remote=stats.get(pair.remoteCandidateId);
+      const mode=local?.candidateType==='relay'||remote?.candidateType==='relay'?'turn':'direct';
+      const protocol=['udp','tcp','tls'].includes(local?.relayProtocol)?local.relayProtocol:'unknown';
+      record('pair.'+mode+'.'+protocol,Math.round((pair.currentRoundTripTime||0)*1000),n);
+    }catch{}
+  }
+  function networkReport(){
+    const ua=navigator.userAgent;
+    const platform=/Android/.test(ua)?'Android':/iPhone|iPad/.test(ua)?'iOS':/Windows/.test(ua)?'Windows':/Macintosh/.test(ua)?'macOS':'other';
+    const browser=/Firefox|FxiOS/.test(ua)?'Firefox':/Edg/.test(ua)?'Edge':/Chrome|CriOS/.test(ua)?'Chrome':/Safari/.test(ua)?'Safari':'other';
+    return ['SOBES / '+(buildQuery?buildId:'DEV')+' / '+platform+' / '+browser,
+      'UTC | page_ms | attempt | role | event | value | rtc',
+      ...events.filter(validLog).map(([time,...rest])=>[new Date(time).toISOString(),...rest].join(' | '))].join('\n');
+  }
+  function downloadReport(){
+    const url=URL.createObjectURL(new Blob([networkReport()],{type:'text/plain;charset=utf-8'}));
+    const a=document.createElement('a');a.href=url;a.download='sobes-network.txt';a.click();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+  async function shareReport(){
+    try{
+      const data={files:[new File([networkReport()],'sobes-network.txt',{type:'text/plain'})]};
+      if(navigator.share&&navigator.canShare?.(data)){await navigator.share(data);return}
+    }catch(err){if(err.name==='AbortError')return}
+    downloadReport();
+    showToast('Прикрепи sobes-network.txt к чату');
+  }
+  function setupLog(){
+    try{events=JSON.parse(localStorage.getItem(logKey)||'[]').filter(validLog).slice(-350)}catch{}
+    const byId=id=>document.getElementById(id);
+    byId('network-log').onclick=()=>{
+      byId('log-copy').textContent='Копировать';
+      byId('log-text').value=networkReport();
+      byId('log-dialog').showModal();
+      byId('log-text').scrollTop=byId('log-text').scrollHeight;
+    };
+    byId('log-clear').onclick=()=>{
+      events=[];flushLog();byId('log-text').value=networkReport();
+    };
+    byId('log-save').onclick=downloadReport;
+    byId('log-copy').onclick=async()=>{
+      const t=byId('log-text');t.value=networkReport();
+      try{await navigator.clipboard.writeText(t.value);byId('log-copy').textContent='Скопировано'}
+      catch{t.select();document.execCommand('copy')}
+    };
+    byId('log-share').onclick=shareReport;
+    record('page.open');record('build.'+(buildQuery?'release':'dev'),Number(buildNumber)||0);
+    window.addEventListener('pagehide',()=>{record('page.leave');flushLog()});
+    document.addEventListener('visibilitychange',()=>{record(document.hidden?'page.hidden':'page.visible');if(document.hidden)flushLog()});
+    window.addEventListener('online',()=>record('network.online'));
+    window.addEventListener('offline',()=>record('network.offline'));
+    window.addEventListener('error',()=>record('browser.error'));
+    window.addEventListener('unhandledrejection',()=>record('browser.rejection'));
+  }
+
   function buildComparison(){
     const requested=new URLSearchParams(location.search).get('v');
     const remote=appState.mode==='client'&&appState._clientMeta?.buildId;
@@ -1046,10 +1150,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   }
   let turnRequest=null,turnAt=0;
   function meteredServers(){
-    if(turnRequest&&Date.now()-turnAt<45000)return turnRequest;
+    if(turnRequest&&Date.now()-turnAt<45000){record('turn.reuse');return turnRequest}
     turnAt=Date.now();
+    record('turn.request');
     const req=turnRequest=requestMetered();
-    req.then(list=>{if(!list.length&&turnRequest===req)turnRequest=null});
+    req.then(list=>{record('turn.servers',list.length);if(!list.length&&turnRequest===req)turnRequest=null});
     return req;
   }
   async function requestMetered(){
@@ -1059,13 +1164,14 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     try{
       const response=await fetch('https://'+meteredApp+'.metered.live/api/v1/turn/credentials?apiKey='+encodeURIComponent(meteredKey),
         {credentials:'omit',cache:'no-store',redirect:'error',signal:timeout.signal});
+      record('turn.http',response.status);
       if(!response.ok)return [];
       const list=await response.json();
       return list.flatMap(({urls,username,credential})=>{
         const safe=[urls].flat().filter(url=>/^turns?:/i.test(url)&&!/:53(?:\?|$)/.test(url));
         return safe.length&&username&&credential?[{urls:safe,username,credential}]:[];
       });
-    }catch{return []}
+    }catch{record(timeout.signal.aborted?'turn.timeout':'turn.fetch-failed');return []}
     finally{clearTimeout(timer)}
   }
   function probeRelay(config){
@@ -1138,6 +1244,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   async function listenForPlayers(identity=null){
     if(discovery)return discovery.opening;
     const hosting=!identity, current=generation;
+    record('discovery.load');
     const active=discovery={rooms:[],opening:null};
     const alive=()=>discovery===active && current===generation&&!leaving;
     active.opening=(async()=>{
@@ -1146,6 +1253,21 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       class DiscoveryPeer extends RTCPeerConnection{
         constructor(options){
           super(options);
+          const n=++rtcCounter,started=Date.now(),seen=new Set();
+          const log=code=>{if(alive())record(code,Date.now()-started,n)};
+          log('rtc.start');
+          this.addEventListener('icecandidate',({candidate:c})=>{
+            if(c&&['host','srflx','relay'].includes(c.type)&&!seen.has(c.type)){
+              seen.add(c.type);log('ice.'+c.type);
+            }
+          });
+          this.addEventListener('icecandidateerror',e=>{if(alive()&&!seen.has(e.errorCode)){seen.add(e.errorCode);record('ice.error',e.errorCode,n)}});
+          this.addEventListener('connectionstatechange',()=>{
+            log('rtc.'+this.connectionState);
+            if(alive()&&this.connectionState==='connected')logPair(this,n);
+          });
+          this.addEventListener('icegatheringstatechange',()=>log('gather.'+this.iceGatheringState));
+          this.addEventListener('signalingstatechange',()=>{if(this.remoteDescription)log('rtc.remote')});
           this.addEventListener('signalingstatechange',()=>{if(this.remoteDescription)active.found=true});
           this.addEventListener('icecandidate',e=>{if(e.candidate?.type==='relay')active.relay=true});
           this.addEventListener('connectionstatechange',()=>{if(this.connectionState==='connected')active.linked=true});
@@ -1154,6 +1276,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const config={appId:'kronarub.github.io/sobes-v1',rtcConfig:lastConfig||{iceServers:publicIce()},rtcPolyfill:DiscoveryPeer};
       function listen(join,prefix){
         if(!alive()||typeof join!=='function')return;
+        record(routeName(prefix)+'.listen');
         const room=join(config,appState.roomCode);
         active.rooms.push(room);
         const [send,receive]=room.makeAction('sobes');
@@ -1163,6 +1286,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           close(){this.open=false;this.send({type:'CLOSED'})}
         });
         room.onPeerJoin(id=>{
+          if(alive())record(routeName(prefix)+'.open',Date.now()-attemptStart);
           if(!alive()||!hosting)return;
           const c=session(id);
           clientConns[c.peer]=c;
@@ -1192,6 +1316,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         room.onPeerLeave(id=>{
           if(!alive())return;
           const key=prefix+id;
+          record(routeName(prefix)+'.close');
           if(hosting)removeConnection(clientConns[key]);
           else if(hostConn?.peer===key)reconnectClient('Потеряна связь с ведущим.');
         });
@@ -1217,6 +1342,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const timeout=setTimeout(()=>{
       if(generation!==current||appState.peerStatus!=='connecting')return;
       const report=discovery;
+      record('discovery.timeout',report?.linked?3:report?.found?2:1);
       dropBackup();
       if(!hosting&&reconnecting)return reconnectClient('Резервная связь прервалась.');
       appState.peerStatus='error';
@@ -1274,6 +1400,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   async function startHostP2P(retry=false) {
     if(!retry){forgetTab();invitation=''}
+    appState.mode='host';
+    beginAttempt(retry?'host.restore':'host.start');
     function lostSignal(){
       if(usingBackup||appState.game.phase==='lobby')return startBackup();
       if(leaving||appState.mode!=='host'||appState.peerStatus==='error')return;
@@ -1334,6 +1462,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         conn.on('open', () => {
           if(current!==generation)return conn.close();
           clientConns[conn.peer] = conn;
+          logPair(conn.peerConnection);
         });
         conn.on('data', (data) => {
           if(current===generation&&clientConns[conn.peer]===conn)handleHostIncoming(conn, data);
@@ -1344,6 +1473,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       });
 
       peer.on('error', (err) => {
+        record('peerjs.error');
         if(peer!==hostPeer||backupMode)return;
         if(err?.type==='peer-unavailable'||err?.type==='webrtc')return;
         if(err?.type==='unavailable-id'){
@@ -1417,6 +1547,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(!resume)forgetTab();
     destroyPeer();
     appState.mode = 'client';
+    beginAttempt(resume?'client.retry':'client.join');
     appState.isLocalDemo = false;
     appState.roomCode = cleanCode;
     appState.myName = cleanName;
@@ -1456,6 +1587,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         hostConn = peer.connect(hostId, { reliable: true });
         hostConn.on('open', () => {
           if(peer!==clientPeer)return;
+          logPair(hostConn.peerConnection);
           sendToHost({
             type: 'JOIN',
             playerId: appState.myPlayerId,
@@ -1477,6 +1609,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         });
       });
       peer.on('error',()=>{
+        record('peerjs.error');
         if(peer!==clientPeer||hostConn?.open)return;
         if(!reconnecting||retries>=2){destroyPeer();return startBackup(identity)}
         reconnectClient('Ведущий пока недоступен.');
@@ -1591,6 +1724,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         showToast(`${data.name} вошёл в комнату!`);
       }
       conn.playerId=data.playerId;
+      record(routeName(conn.peer)+'.accepted');
       broadcastState();
       return;
     }
@@ -1606,6 +1740,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       if(data.type==='PING'){
         try{conn.send({type:'PONG',revision:g.revision,seconds:g.timeLeft})}catch{}
         if(!matches){
+          record('state.resync');
           conn.confirmedRevision=0;
           sendSnapshot(conn,id);
         }
@@ -1664,6 +1799,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       render();showToast('Ведущий закрыл комнату.');return;
     }
     if(msg?.type==='REJECT'){
+      record('join.rejected');
       reconnecting=false;rejected=true;destroyPeer();
       try{sessionStorage.removeItem(snapshotKey)}catch{}
       appState.peerStatus='error';appState.peerError=msg.reason;render();return;
@@ -1672,6 +1808,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(msg?.type!=='STATE_SYNC'||!msg.payload)return;
     if(msg.payload.revision&&msg.payload.revision<appliedRevision)return;
     appState.peerStatus='ready';
+    if(!appState._clientMeta)record(routeName(hostConn?.peer)+'.ready',Date.now()-attemptStart);
     if(!appState._clientMeta)try{sessionStorage.setItem('sobes:'+appState.roomCode,JSON.stringify(appState.identity))}catch{}
     const p = msg.payload;
     if(p.myIceAnswersCount>appState._clientMeta?.myIceAnswersCount)appState.ui.iceDraft='';
@@ -2487,6 +2624,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         ${backupMode?'<p>Резервный вход · MQTT и Nostr. Повторно сканировать QR не нужно.</p>':''}
         ${!backupMode&&!usingBackup&&!rejected?'<button id="try-backup" class="win-btn">Попробовать резервный вход</button>':''}
         ${error?`<p class="err">${escapeHtml(appState.peerError)}</p><button id="retry" class="win-btn go">Подключиться снова</button>${relayButton()}`:''}
+        <button id="send-log">Поделиться логом</button>
         <button id="btn-back-menu" class="win-btn">К выбору комнаты</button></section>`;
     }
     if(g.paused)return pauseView(false);
@@ -2795,6 +2933,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     };
 
     // Lobby
+    if(q('send-log'))q('send-log').onclick=shareReport;
     if(q('retry'))q('retry').onclick=()=>{retries=0;retryClient()};
     if(q('try-backup'))q('try-backup').onclick=()=>{usingBackup=true;retryClient()};
     const btnBack = q('btn-back-menu');
@@ -2807,6 +2946,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       button.disabled=true;
       report.textContent='Проверяем выдачу адреса TURN…';
       const ok=await probeRelay(lastConfig||{iceServers:publicIce()});
+      record(ok?'turn.probe-ok':'turn.probe-failed');
       report.textContent=ok?'TURN выдал адрес этому устройству. Соединение с другим устройством проверяется при входе.': 'За 10 секунд TURN не ответил. Прямая связь всё ещё возможна. Попробуйте одну сеть Wi-Fi.';
       button.disabled=false;
     };
@@ -3017,7 +3157,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   // Initial render
   window.addEventListener('DOMContentLoaded', () => {
-    setupBuild();
+    setupLog();setupBuild();
     if(/^[A-Z0-9]{4}$/i.test(new URLSearchParams(location.search).get('room')||'')){
       loadDiscovery().catch(()=>{});
       if(!hasBroker)meteredServers();
