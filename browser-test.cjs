@@ -77,7 +77,7 @@ const server=http.createServer((req,res)=>{
     await host.waitForFunction(()=>/выдал|не ответил/.test(document.querySelector('#turn-report')?.textContent||''));
     console.log('Relay check:',await host.innerText('#turn-report'));
     if(process.env.RELAY_SITE){
-      assert((await host.innerText('body')).includes('Metered'));
+      if(!process.env.BACKUP)assert((await host.innerText('body')).includes('Metered'));
       assert((await host.innerText('#turn-report')).includes('выдал'));
     }
     await phone.goto(process.env.RELAY_SITE ? link+'&build='+process.env.GITHUB_SHA : link);
@@ -87,6 +87,7 @@ const server=http.createServer((req,res)=>{
     await host.waitForSelector('#btn-start-game:enabled');
     if(process.env.NOSTR){
       assert(await phone.evaluate(()=>window.blockedMQTT));
+      assert((await host.innerText('.roster')).includes('Nostr'));
       console.log('PeerJS and MQTT unavailable, joined via Nostr');
     }
     console.log('Connected via WebRTC');

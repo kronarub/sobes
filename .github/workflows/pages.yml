@@ -74,6 +74,21 @@ jobs:
         env:
           RELAY_SITE: https://kronarub.github.io/sobes/
 
+  backup-relay:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - name: Play via Metered TURN with PeerJS and MQTT blocked
+        run: BACKUP=1 NOSTR=1 node browser-test.cjs
+        env:
+          RELAY_SITE: https://kronarub.github.io/sobes/
+
   live-recovery:
     needs: deploy
     runs-on: ubuntu-latest

@@ -1119,7 +1119,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       }
       try{listen(joinRoom,'alt-')}catch{}
       const second=()=>{try{listen(joinNostr,'nostr-')}catch{}};
-      if(!active.rooms.length||hosting)second();
+      if(!active.rooms.length||hosting||retries>0)second();
       else setTimeout(()=>{if(alive()&&!hostConn)second()},3500);
       if(!active.rooms.length)throw Error('No signaling transport');
     })();
@@ -2298,7 +2298,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   function roster(players){
     return `<div class="roster">${players.map(p=>`<div class="person" style="--person:${AVATAR_COLORS[p.colorIdx].chip}">
-      <span class="face">${p.emoji}</span><div><b>${escapeHtml(p.name)}</b><small>${p.isBot?'Бот':p.isHostLocal?'Это ты':p.connId?'В игре':'Нет связи'}</small></div>
+      <span class="face">${p.emoji}</span><div><b>${escapeHtml(p.name)}</b><small>${p.isBot?'Бот':p.isHostLocal?'Это ты':p.connId?'В игре · '+(p.connId.startsWith('nostr-')?'Nostr':p.connId.startsWith('alt-')?'MQTT':'PeerJS'):'Нет связи'}</small></div>
       ${!p.isHostLocal?`<button data-kick="${escapeHtml(p.id)}" aria-label="Убрать игрока ${escapeHtml(p.name)}">×</button>`:''}</div>`).join('')}</div>`;
   }
 
@@ -2396,7 +2396,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const error=appState.peerStatus==='error';
       return `<section class="sheet stage">${getMascotSVG(95)}
         <h2>${retryTimer?'Возвращаем в игру…':error?'Не удалось подключиться':'Ищем комнату '+escapeHtml(appState.roomCode)+'…'}</h2>
-        ${backupMode?'<p>Резервный вход · Ищем ведущего через MQTT и Nostr. Повторно сканировать QR не нужно.</p>':''}
+        ${backupMode?'<p>Резервный вход · MQTT и Nostr. Повторно сканировать QR не нужно.</p>':''}
+        ${!backupMode&&!usingBackup&&!rejected?'<button id="try-backup" class="win-btn">Попробовать резервный вход</button>':''}
         ${error?`<p class="err">${escapeHtml(appState.peerError)}</p><button id="retry" class="win-btn go">Подключиться снова</button>${relayButton()}`:''}
         <button id="btn-back-menu" class="win-btn">К выбору комнаты</button></section>`;
     }
@@ -2707,6 +2708,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
     // Lobby
     if(q('retry'))q('retry').onclick=()=>{retries=0;retryClient()};
+    if(q('try-backup'))q('try-backup').onclick=()=>{usingBackup=true;retryClient()};
     const btnBack = q('btn-back-menu');
     if(btnBack)btnBack.onclick=quit;
 
