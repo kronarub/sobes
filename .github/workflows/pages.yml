@@ -100,3 +100,57 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright-core@1.55.0 jsqr@1.4.0 pngjs@7.0.0
       - run: npx --yes playwright@1.55.0 install --with-deps firefox
       - run: node mixed-test.cjs
+
+  remote-host:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0 jsqr@1.4.0 pngjs@7.0.0
+      - name: Create temporary party on Pages
+        run: |
+          (node remote-test.cjs host && touch passed || touch failed) >host.log 2>&1 </dev/null &
+          for n in {1..55}; do
+            test ! -f invite.txt || exit 0
+            test ! -f failed || break
+            sleep 1
+          done
+          cat host.log
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: party-invite-${{ github.run_attempt }}
+          path: invite.txt
+          retention-days: 1
+      - name: Check round results
+        run: |
+          for n in {1..125}; do
+            if test -f passed || test -f failed; then break; fi
+            sleep 2
+          done
+          cat host.log
+          test -f passed
+  remote-phone:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0 jsqr@1.4.0 pngjs@7.0.0
+      - name: Wait for other runner's QR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in {1..42}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name' | grep -Fxq "party-invite-$GITHUB_RUN_ATTEMPT"; then exit 0; fi
+            sleep 3
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: party-invite-${{ github.run_attempt }}
+      - run: node remote-test.cjs phone
