@@ -3,6 +3,10 @@ const http=require('node:http');
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
 const server=http.createServer((req,res)=>{
+  if(req.url==='/backup.mjs'){
+    res.setHeader('content-type','text/javascript');
+    return res.end(fs.readFileSync('backup.mjs'));
+  }
   res.setHeader('content-type','text/html; charset=utf-8');
   res.end(fs.readFileSync('index.html'));
 });
@@ -19,10 +23,15 @@ const server=http.createServer((req,res)=>{
     p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))});
   }
   try{
+    if(process.env.BACKUP){
+      await host.route('**/peerjs.min.js',r=>r.abort());
+      await phone.route('**/peerjs.min.js',r=>r.abort());
+    }
     await host.goto(url);
     await host.click('#btn-create-host');
     await host.waitForSelector('#qr-container img:visible, #qr-container canvas:visible');
     const link=await host.getAttribute('#btn-copy-link','data-url');
+    assert.equal(link.includes('via=mqtt'),!!process.env.BACKUP);
     console.log('QR created');
     await host.click('[data-timer="0"]');
     for(let i=0;i<2;i++)await host.click('#btn-add-bot');

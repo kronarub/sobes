@@ -20,7 +20,9 @@ jobs:
         env:
           TURN_ENDPOINT: ${{ vars.TURN_ENDPOINT }}
         run: |
+          sh bundle.sh
           mkdir public
+          cp backup.mjs public/
           node <<'NODE'
           const fs=require('node:fs');
           const url=process.env.TURN_ENDPOINT || '';

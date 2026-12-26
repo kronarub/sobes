@@ -700,7 +700,7 @@
   const hasBroker=turnEndpoint.startsWith('https://');
   let generation=0, invitation='', networkLabel='';
   function inviteUrl(){
-    return location.origin+location.pathname+'?room='+appState.roomCode+
+    return location.origin+location.pathname+'?room='+appState.roomCode+(backupMode?'&via=mqtt':'')+
       (invitation?'#ticket='+encodeURIComponent(invitation):'');
   }
   async function iceConfig(room,password){
@@ -733,7 +733,101 @@
     return iceServers.length>1 ? {iceServers,iceTransportPolicy:'all'} : null;
   }
 
+  // Alternate WebRTC signaling via Trystero's public MQTT brokers.
+  let backupRoom=null, backupMode=false, lastConfig=null;
+  function dropBackup(){
+    const room=backupRoom;
+    backupRoom=null;
+    if(room)Promise.resolve(room.leave()).catch(()=>{});
+  }
+  async function startBackup(identity=null){
+    if(backupRoom)return;
+    const hosting=!identity;
+    const current=generation;
+    backupMode=true;
+    appState.peerStatus='connecting';
+    appState.peerError='';
+    render();
+    const timeout=setTimeout(()=>{
+      if(generation!==current||appState.peerStatus!=='connecting')return;
+      dropBackup();
+      appState.peerStatus='error';
+      appState.peerError='Нет ответа по резервному каналу. Попробуйте другую сеть или повторите вход.';
+      render();
+    },25000);
+    try{
+      const {joinRoom}=await import('./backup.mjs');
+      if(current!==generation||appState.peerStatus!=='connecting')return;
+      const room=joinRoom({appId:'kronarub.github.io/sobes-v1',rtcConfig:lastConfig||{
+        iceServers:[{urls:'stun:stun.l.google.com:19302'},
+        {urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}]
+      }},appState.roomCode);
+      backupRoom=room;
+      const [send,receive]=room.makeAction('sobes');
+      const session=id=>({
+        peer:'alt-'+id,open:true,
+        send(data){send(JSON.stringify(data),id).catch(()=>{})},
+        close(){this.open=false;this.send({type:'CLOSED'})}
+      });
+      const alive=()=>backupRoom===room && current===generation;
+      room.onPeerJoin(id=>{
+        if(!alive()||!hosting)return;
+        const c=session(id);
+        clientConns[c.peer]=c;
+        c.send({type:'HELLO'});
+      });
+      receive((raw,id)=>{
+        if(!alive()||typeof raw!=='string')return;
+        let msg;
+        try{msg=JSON.parse(raw)}catch{return}
+        const key='alt-'+id;
+        if(hosting){
+          const c=clientConns[key];
+          if(c?.open)handleHostIncoming(c,msg);
+        }else if(!hostConn && msg?.type==='HELLO'){
+          hostConn=session(id);
+          hostConn.send({type:'JOIN',playerId:identity.id,name:identity.name,key:identity.key});
+        }else if(hostConn?.peer===key){
+          if(msg.type==='CLOSED'){
+            appState.peerStatus='error';appState.peerError='Ведущий закрыл подключение.';render();
+          }else handleClientIncoming(msg);
+        }
+      });
+      room.onPeerLeave(id=>{
+        if(!alive())return;
+        const key='alt-'+id;
+        if(hosting)removeConnection(clientConns[key]);
+        else if(hostConn?.peer===key){
+          appState.peerStatus='error';appState.peerError='Потеряна связь с ведущим.';render();
+        }
+      });
+      if(hosting){
+        clearTimeout(timeout);
+        appState.peerStatus='ready';
+        networkLabel='Резервный поиск через MQTT · Для входа сканируйте новый QR';
+        render();
+      }
+    }catch{
+      if(current!==generation)return;
+      clearTimeout(timeout);
+      dropBackup();
+      appState.peerStatus='error';
+      appState.peerError='Не удалось запустить резервный канал. Проверьте сеть и повторите попытку.';
+      render();
+    }
+  }
+  function removeConnection(conn){
+    if(!conn||clientConns[conn.peer]!==conn)return;
+    delete clientConns[conn.peer];
+    const g=appState.game;
+    if(g.phase==='lobby')g.players=g.players.filter(p=>p.connId!==conn.peer);
+    else g.players.forEach(p=>{if(p.connId===conn.peer)p.connId=null});
+    broadcastState();
+  }
+
   function destroyPeer() {
+    dropBackup();
+    backupMode=false;
     generation++;
     const old=peer;
     peer=null;
@@ -742,35 +836,36 @@
     Object.keys(clientConns).forEach(k => delete clientConns[k]);
   }
 
-  async function startHostP2P() {
+  async function startHostP2P(retry=false) {
+    const saved=retry?appState.game.players.filter(p=>p.isBot):[];
     invitation='';
     const password=document.getElementById('relay-pass')?.value || '';
     destroyPeer();
     clearInterval(timerInterval);
     appState.myPlayerId=null; appState.mode = 'host';
     appState.isLocalDemo = false;
-    appState.roomCode = genRoomCode();
+    if(!retry)appState.roomCode = genRoomCode();
     appState.peerStatus = 'connecting';
     appState.peerError = '';
     resetGameToLobby();
+    appState.game.players=saved;
     qrRenderedForCode = '';
     render();
-
-    if (typeof Peer === 'undefined') {
-      appState.peerStatus = 'error';
-      appState.peerError = 'Библиотека PeerJS не загрузилась (возможно нет доступа к CDN). Вы можете играть в режиме «Тест с ботами»!';
-      render();
-      return;
-    }
 
     try {
       const peerId = PEER_PREFIX + appState.roomCode;
       const current=generation;
       const config=await iceConfig(appState.roomCode,password);
-      if(current!==generation)return;
+      if(current!==generation||backupMode)return;
+      lastConfig=config;
+      if(typeof Peer==='undefined')return startBackup();
       peer = new Peer(peerId,{debug:1,...(config?{config}:{})});
 
+      setTimeout(()=>{
+        if(current===generation && appState.peerStatus==='connecting'&&!backupMode)startBackup();
+      },9000);
       peer.on('open', () => {
+        if(current!==generation||backupMode)return;
         appState.peerStatus = 'ready';
         showToast(`Комната ${appState.roomCode} готова для P2P!`);
         render();
@@ -778,7 +873,7 @@
 
       const hostPeer=peer;
       peer.on('disconnected',()=>{
-        if(peer!==hostPeer||peer.destroyed)return;
+        if(peer!==hostPeer||peer.destroyed||backupMode)return;
         setTimeout(()=>{if(peer===hostPeer && peer.disconnected && !peer.destroyed)peer.reconnect()},1500);
       });
       peer.on('connection', (conn) => {
@@ -788,20 +883,14 @@
         conn.on('data', (data) => {
           handleHostIncoming(conn, data);
         });
-        const leave=()=>{
-          if(clientConns[conn.peer]!==conn)return;
-          delete clientConns[conn.peer];
-          const g=appState.game;
-          if(g.phase==='lobby')g.players=g.players.filter(p=>p.connId!==conn.peer);
-          else g.players.forEach(p=>{if(p.connId===conn.peer)p.connId=null});
-          broadcastState();
-        };
+        const leave=()=>removeConnection(conn);
         conn.on('close',leave);
         conn.on('error',leave);
       });
 
       peer.on('error', (err) => {
-        if(peer!==hostPeer)return;
+        if(peer!==hostPeer||backupMode)return;
+        if(err?.type!=='unavailable-id')return startBackup();
         appState.peerStatus = 'error';
         if (err && err.type === 'unavailable-id') {
           appState.roomCode = genRoomCode();
@@ -813,8 +902,7 @@
       });
     } catch (e) {
       appState.peerStatus = 'error';
-      appState.peerError = 'Не удалось запустить WebRTC в этом браузере.';
-      render();
+      return startBackup();
     }
   }
 
@@ -850,7 +938,7 @@
     render();
   }
 
-  async function joinRoomP2P(code, name) {
+  async function joinRoomP2P(code, name, alternate=false) {
     const cleanCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
     const cleanName = (name || '').trim().slice(0, 18) || 'Игрок';
     if (cleanCode.length !== 4) {
@@ -878,23 +966,17 @@
     appState.peerError = '';
     render();
 
-    if (typeof Peer === 'undefined') {
-      appState.peerStatus = 'error';
-      appState.peerError = 'Не удалось загрузить PeerJS CDN.';
-      render();
-      return;
-    }
-
     try {
       const current=generation;
       const config=await iceConfig(appState.roomCode);
-      if(current!==generation)return;
+      if(current!==generation||backupMode)return;
+      lastConfig=config;
+      if(alternate||new URLSearchParams(location.search).get('via')==='mqtt'||typeof Peer==='undefined')return startBackup(identity);
       peer = new Peer('sobes-device-'+crypto.randomUUID(),{debug:1,...(config?{config}:{})});
       const clientPeer=peer;
       setTimeout(()=>{
         if(peer===clientPeer && appState.peerStatus==='connecting'){
-          destroyPeer(); appState.peerStatus='error';
-          appState.peerError='Нет связи. Проверь код и попробуй другую сеть.'; render();
+          destroyPeer(); startBackup(identity);
         }
       },18000);
       peer.on('open', () => {
@@ -927,7 +1009,8 @@
       });
 
       peer.on('error', (err) => {
-          if(peer!==clientPeer)return;
+        if(peer!==clientPeer)return;
+        if(appState.peerStatus==='connecting'){destroyPeer();return startBackup(identity)}
         appState.peerStatus = 'error';
         appState.peerError = `Ошибка подключения: ${err?.type || err?.message || 'хост не найден'}`;
         render();
@@ -1944,10 +2027,12 @@
                 <div class="text-[11px] font-bold text-gray-500">КОД КОМНАТЫ</div>
                 <div class="mono text-4xl font-black tracking-widest text-[#0a246a] my-1">${escapeHtml(appState.roomCode)}</div>
                 <div class="text-[11px] mb-2">
-                  ${appState.peerStatus === 'connecting' ? '<span class="text-amber-700 font-bold">⏳ Подключение к P2P сети...</span>' : ''}
-                  ${appState.peerStatus === 'ready' ? '<span class="text-green-700 font-bold">● P2P готов — ждём игроков</span>' : ''}
+                  ${appState.peerStatus === 'connecting' ? '<span class="text-amber-700 font-bold">⏳ Подключение...</span>' : ''}
+                  ${appState.peerStatus === 'ready' ? '<span class="text-green-700 font-bold">● Приглашение готово</span>' : ''}
                   ${appState.peerStatus === 'error' ? `<span class="text-red-700 font-bold">${escapeHtml(appState.peerError)}</span>` : ''}
                 </div>
+                ${appState.peerStatus==='error'?'<button class="win-btn p-2" id="restart-host">Повторить подключение</button>':''}
+                ${!backupMode?'<button class="win-btn p-2 text-xs mb-2" id="alternate">Резервное подключение</button>':''}
                 <p class="text-xs mb-2">${appState.peerStatus==='ready'?escapeHtml(networkLabel):''}${invitation?' · Для TURN входите по QR или ссылке':''}</p>
                 <button ${appState.peerStatus==='ready'?'':'disabled'} id="btn-copy-link"  class="win-btn w-full py-1.5 text-xs" data-url="${escapeHtml(joinUrl)}">
                   📋 Скопировать ссылку для друзей
@@ -2020,7 +2105,7 @@
         <div class="win-window max-w-md mx-auto mt-10 p-6 text-center space-y-4">
           ${getMascotSVG(64)}
           <div class="font-black text-xl text-[#0a246a]">
-            ${appState.peerStatus === 'connecting' ? `Подключаемся к комнате ${escapeHtml(appState.roomCode)}...` : 'Не удалось подключиться'}
+            ${backupMode?'Резервный канал · ':''}${appState.peerStatus === 'connecting' ? `Подключаемся к комнате ${escapeHtml(appState.roomCode)}...` : 'Не удалось подключиться'}
           </div>
           ${appState.peerError ? `<div class="win-inset p-3 text-xs text-red-700 bg-red-50">${escapeHtml(appState.peerError)}</div>` : ''}
           ${appState.peerStatus==='error'?'<button id="retry" class="win-btn win-btn-green p-3">Подключиться снова</button>':''}
@@ -2520,7 +2605,7 @@
     };
 
     // Lobby
-    if(q('retry'))q('retry').onclick=()=>joinRoomP2P(appState.roomCode,appState.myName);
+    if(q('retry'))q('retry').onclick=()=>joinRoomP2P(appState.roomCode,appState.myName,backupMode);
     const btnBack = q('btn-back-menu');
     if (btnBack) btnBack.onclick = () => {
       SFX.click();
@@ -2530,6 +2615,8 @@
       render();
     };
 
+    if(q('alternate'))q('alternate').onclick=()=>startBackup();
+    if(q('restart-host'))q('restart-host').onclick=()=>startHostP2P(true);
     const btnCopy = q('btn-copy-link');
     if (btnCopy) btnCopy.onclick = () => { SFX.click(); copyText(btnCopy.dataset.url || window.location.href); };
 
