@@ -1,0 +1,61 @@
+const assert = require('node:assert/strict');
+const html = require('node:fs').readFileSync('index.html','utf8');
+const script = html.split('<script>').pop().split('</script>')[0];
+function run(){
+  render=showToast=()=>{};
+  appState.timerSeconds=0;
+  appState.mode='host';
+  for(let n=3;n<=10;n++){
+    resetGameToLobby();
+    const g=appState.game;
+    const peers=Array.from({length:n},(_,i)=>({peer:'peer'+i,playerId:null}));
+    peers.forEach((conn,i)=>handleHostIncoming(conn,{type:'JOIN',playerId:'pl_100000'+i,name:'Test'+i,key:'k'.repeat(32)}));
+    assert.equal(g.players.length,n);
+    for(let round=1;round<=3;round++){
+      startRound(round);
+      const send=(conn,data)=>handleHostIncoming(conn,{round,...data});
+      for(const conn of peers){
+        send(conn,{type:'SUBMIT_ICEBREAKER',slot:0,text:'один два три четыре !'});
+        assert.equal(g.icebreakerAnswers[conn.playerId].length,0);
+        for(let slot=0;slot<4-round;slot++)
+          send(conn,{type:'SUBMIT_ICEBREAKER',slot,text:'мой кот купил себе завод'});
+      }
+      assert.equal(g.phase,'response');
+      for(const conn of peers){
+        const id=conn.playerId, bank=g.wordBanks[id];
+        assert(!bank.some(w=>w.authorId===id));
+        assert.equal(new Set(bank.map(w=>w.authorId)).size,Math.min(n-1,3));
+        const part=i=>({wordIds:[bank[i].id],text:'fake'});
+        if(round===3)send(conn,{type:'SUBMIT_FINAL_RESPONSE',slot:0,partA:part(0),partB:part(1)});
+        else for(let slot=0;slot<2;slot++)send(conn,{type:'SUBMIT_RESPONSE',slot,responseObj:part(slot)});
+        assert.equal(g.responses[id].length,2);
+        assert.equal(g.responses[id][0].text,bank[0].text);
+      }
+      assert.equal(g.phase,'voting');
+      for(const {id} of g.players){
+        const matches=g.matchups.filter(m=>m.contenders.some(c=>c.playerId===id));
+        assert.equal(matches.length,round===3?1:2);
+        if(round!==3)assert.deepEqual(matches.map(m=>m.prompt).sort(),[...g.interviewPrompts[id]].sort());
+      }
+      for(const m of g.matchups){
+        assert([2,3].includes(m.contenders.length));
+        assert(!m.tallied);
+        for(const conn of peers){
+          const vote=targetPlayerId=>send(conn,{type:'CAST_VOTE',matchupId:m.id,targetPlayerId});
+          vote(conn.playerId);
+          assert(!m.votes[conn.playerId]);
+          vote(m.contenders.find(c=>c.playerId!==conn.playerId).playerId);
+        }
+        assert(m.tallied);
+        assert.equal(Object.keys(m.votes).length,n===m.contenders.length?n:n-m.contenders.length);
+        nextMatchupOrResults();
+      }
+      assert.equal(g.phase,round===3?'final_results':'round_results');
+    }
+    console.log(n+' players passed');
+  }
+}
+const noop=()=>{};
+new Function('assert','window','document','setTimeout','setInterval',
+  script.replace('  // Initial render',()=> '('+run.toString()+')();\n  // Initial render')
+)(assert,{addEventListener:noop},{getElementById:noop},noop,noop);
