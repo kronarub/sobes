@@ -68,6 +68,10 @@ function run(){
         continueStage();
         assert(!g.paused);
       }
+      const sample='шо ты лысый, плаки плаки?';
+      assert.equal(countWords(sample),5);
+      assert.deepEqual(tokenizeRussian(sample),['шо','ты','лысый',',','плаки','плаки','?']);
+      assert.equal(phrase(tokenizeRussian(sample).map(text=>({text}))),sample);
       pausedSend(peers[0],{type:'SUBMIT_ICEBREAKER',slot:0,text:'мой кот купил себе завод'});
       for(const conn of peers){
         send(conn,{type:'SUBMIT_ICEBREAKER',slot:0,text:'один два три четыре !'});
@@ -80,6 +84,16 @@ function run(){
         const id=conn.playerId, bank=g.wordBanks[id];
         assert(!bank.some(w=>w.authorId===id));
         assert.equal(new Set(bank.map(w=>w.authorId)).size,Math.min(n-1,3));
+        if(round===1){
+          const q=questionTiles(g,id,0)[0];
+          const repeat=Array(11).fill(bank[0].id);
+          send(conn,{type:'SUBMIT_RESPONSE',slot:0,responseObj:{wordIds:repeat}});
+          assert.equal(g.responses[id]?.length||0,0);
+          send(conn,{type:'SUBMIT_RESPONSE',slot:0,responseObj:{wordIds:[bank[0].id,bank[0].id,q.id]}});
+          assert.equal(g.responses[id][0].text,phrase([bank[0],bank[0],q]));
+          send(conn,{type:'SUBMIT_RESPONSE',slot:1,responseObj:{wordIds:[bank[1].id]}});
+          continue;
+        }
         const part=i=>({wordIds:[bank[i].id],text:'fake'});
         if(conn===peers[0])pausedSend(conn,round===3?{type:'SUBMIT_FINAL_RESPONSE',slot:0,partA:part(0),partB:part(1)}:{type:'SUBMIT_RESPONSE',slot:0,responseObj:part(0)});
         if(round===3)send(conn,{type:'SUBMIT_FINAL_RESPONSE',slot:0,partA:part(0),partB:part(1)});
