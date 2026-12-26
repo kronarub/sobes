@@ -43,7 +43,11 @@ const path=require('node:path');
     await p.reload();
     await p.waitForSelector('#btn-create-host');
     console.log('Explicit exit did not resurrect a session');
-    await p.addInitScript(()=>Object.defineProperty(window,'sessionStorage',{get(){throw new DOMException('Denied','SecurityError')}}));
+    assert.equal(await p.locator('[data-resume]').count(),0);
+    await p.addInitScript(()=>{
+      for(const key of ['sessionStorage','localStorage'])
+        Object.defineProperty(window,key,{get(){throw new DOMException('Denied','SecurityError')}});
+    });
     await p.reload();
     await p.click('#btn-start-demo');
     await p.click('#btn-start-game');
