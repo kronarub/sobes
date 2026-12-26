@@ -933,7 +933,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     a.peerStatus='error';a.peerError=message;
     destroyPeer();
     if(reconnecting && retries<12){
-      const delay=Math.min(8000,800*2**Math.min(4,retries++));
+      const delay=Math.min(3500,250*2**Math.min(4,retries++));
       retryTimer=setTimeout(retryClient,delay);
     }
     render();
@@ -979,7 +979,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       return;
     }
     if(leaving||appState.mode!=='client'||appState.peerStatus!=='ready')return;
-    if(!hostConn?.open||Date.now()-lastContact>19000)return reconnectClient('Ведущий не отвечает.');
+    if(!hostConn?.open||Date.now()-lastContact>8500)return reconnectClient('Ведущий не отвечает.');
     try{reportRevision('PING')}catch{return reconnectClient('Связь прервалась.')}
     if(queued&&Date.now()-queuedSent>3000)resendQueued();
   }
@@ -1044,7 +1044,15 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         username:'peerjs',credential:'peerjsp'}
     ];
   }
-  async function meteredServers(){
+  let turnRequest=null,turnAt=0;
+  function meteredServers(){
+    if(turnRequest&&Date.now()-turnAt<45000)return turnRequest;
+    turnAt=Date.now();
+    const req=turnRequest=requestMetered();
+    req.then(list=>{if(!list.length&&turnRequest===req)turnRequest=null});
+    return req;
+  }
+  async function requestMetered(){
     if(!/^[a-z0-9-]+$/.test(meteredApp)||!meteredKey)return [];
     const timeout=new AbortController();
     const timer=setTimeout(()=>timeout.abort(),5000);
@@ -1126,13 +1134,14 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       try{Promise.resolve(room.leave()).catch(()=>{})}catch{}
     }
   }
+  const loadDiscovery=()=>import('./backup.mjs'+(buildQuery?'?'+buildQuery:''));
   async function listenForPlayers(identity=null){
     if(discovery)return discovery.opening;
     const hosting=!identity, current=generation;
     const active=discovery={rooms:[],opening:null};
     const alive=()=>discovery===active && current===generation&&!leaving;
     active.opening=(async()=>{
-      const {joinRoom,joinNostr}=await import('./backup.mjs'+(buildQuery?'?'+buildQuery:''));
+      const {joinRoom,joinNostr}=await loadDiscovery();
       if(!alive())return;
       class DiscoveryPeer extends RTCPeerConnection{
         constructor(options){
@@ -1201,6 +1210,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     appState.peerStatus='connecting';
     appState.peerError='';
     render();
+    if(!hosting&&reconnecting)setTimeout(()=>{
+      if(generation===current&&appState.peerStatus==='connecting'&&discovery&&!discovery.found&&!hostConn)
+        reconnectClient('Повторяем поиск ведущего…');
+    },8500);
     const timeout=setTimeout(()=>{
       if(generation!==current||appState.peerStatus!=='connecting')return;
       const report=discovery;
@@ -1289,6 +1302,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     try {
       const peerId = PEER_PREFIX + appState.roomCode;
       const current=generation;
+      loadDiscovery().catch(()=>{});
       const config=await iceConfig(appState.roomCode,password);
       if(current!==generation||backupMode)return;
       lastConfig=config;
@@ -1297,7 +1311,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
       setTimeout(()=>{
         if(current===generation && appState.peerStatus==='connecting'&&!backupMode)lostSignal();
-      },9000);
+      },4000);
       peer.on('open', () => {
         if(current!==generation||backupMode)return;
         appState.peerStatus = 'ready';
@@ -1423,6 +1437,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
     try {
       const current=generation;
+      loadDiscovery().catch(()=>{});
       const config=await iceConfig(appState.roomCode);
       if(current!==generation||backupMode)return;
       lastConfig=config;
@@ -1431,10 +1446,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const clientPeer=peer;
       setTimeout(()=>{
         if(peer===clientPeer && appState.peerStatus==='connecting'){
-          if(reconnecting&&retries<2)return reconnectClient('Ожидаем ведущего…');
+          if(hostConn?.open)return reconnectClient('Ожидаем ведущего…');
           destroyPeer();startBackup(identity);
         }
-      },18000);
+      },4500);
       peer.on('open', () => {
         if(peer!==clientPeer)return;
         const hostId = PEER_PREFIX + cleanCode;
@@ -3003,6 +3018,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   // Initial render
   window.addEventListener('DOMContentLoaded', () => {
     setupBuild();
+    if(/^[A-Z0-9]{4}$/i.test(new URLSearchParams(location.search).get('room')||'')){
+      loadDiscovery().catch(()=>{});
+      if(!hasBroker)meteredServers();
+    }
     window.addEventListener('storage',e=>{
       if(!leaving&&activeKey&&e.key===activeKey&&savedRoom(activeKey)?.owner!==owner)retireTab();
     });
@@ -3029,7 +3048,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       render();
     });
     window.addEventListener('offline',()=>{if(appState.mode==='client'&&appState.peerStatus==='ready')reconnectClient('Нет сети. Ждём подключения…')});
-    setInterval(heartbeat,5000);
+    setInterval(heartbeat,2000);
     try{if(!restoreTab())render()}catch{
       destroyPeer();forgetTab();resetGameToLobby();appState.mode='landing';render();
       showToast('Не удалось восстановить сохранение. Можно начать новую игру.');
