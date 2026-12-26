@@ -12,9 +12,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: node test.cjs
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node test.cjs && node turn-test.mjs
       - if: github.ref == 'refs/heads/main'
-        run: mkdir public && cp index.html public/
+        env:
+          TURN_ENDPOINT: ${{ vars.TURN_ENDPOINT }}
+        run: |
+          mkdir public
+          node <<'NODE'
+          const fs=require('node:fs');
+          const url=process.env.TURN_ENDPOINT || '';
+          if(url && !/^https:\/\/[a-zA-Z0-9.-]+(\/[a-zA-Z0-9._/-]*)?$/.test(url)) throw Error('Expected public HTTPS endpoint');
+          fs.writeFileSync('public/index.html',fs.readFileSync('index.html','utf8').replace('__TURN_ENDPOINT__',url));
+          NODE
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
