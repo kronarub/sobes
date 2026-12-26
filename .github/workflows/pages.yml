@@ -25,7 +25,7 @@ jobs:
           TURN_ENDPOINT: ${{ vars.TURN_ENDPOINT }}
         run: |
           mkdir public
-          cp backup.mjs public/
+          cp -r assets backup.mjs public/
           node <<'NODE'
           const fs=require('node:fs');
           const url=process.env.TURN_ENDPOINT || '';

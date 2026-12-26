@@ -3,6 +3,10 @@ const http=require('node:http');
 const fs=require('node:fs');
 const assert=require('node:assert/strict');
 const server=http.createServer((req,res)=>{
+  if(/^\/assets\/[a-z0-9.-]+$/.test(req.url)){
+    res.setHeader('content-type',req.url.endsWith('.js')?'text/javascript':'font/woff2');
+    return res.end(fs.readFileSync('.'+req.url));
+  }
   if(req.url==='/backup.mjs'){
     res.setHeader('content-type','text/javascript');
     return res.end(fs.readFileSync('backup.mjs'));
@@ -44,6 +48,11 @@ const server=http.createServer((req,res)=>{
       await phone.route('**/peerjs.min.js',r=>r.abort());
     }
     await host.goto(process.env.RELAY_SITE ? url+'?build='+process.env.GITHUB_SHA : url);
+    await host.evaluate(()=>document.fonts.ready);
+    for(const width of [320,375,768,1280]){
+      await host.setViewportSize({width,height:800});
+      assert(await host.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'layout overflow '+width);
+    }
     await host.click('#btn-create-host');
     await host.waitForSelector('#qr-container img:visible, #qr-container canvas:visible');
     const link=await host.getAttribute('#btn-copy-link','data-url');
@@ -59,6 +68,7 @@ const server=http.createServer((req,res)=>{
       assert((await host.innerText('#turn-report')).includes('выдал'));
     }
     await phone.goto(process.env.RELAY_SITE ? link+'&build='+process.env.GITHUB_SHA : link);
+    assert(await phone.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
     await phone.fill('#input-join-name','Тест');
     await phone.tap('#btn-join-game');
     await host.waitForSelector('#btn-start-game:enabled');
