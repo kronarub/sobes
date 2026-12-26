@@ -271,7 +271,12 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     #turn-report{font-size:13px}
     .net-bar{text-align:center;background:#ffdd82;padding:8px;margin-bottom:12px;border:2px solid;border-radius:12px;font-weight:700}
     .net-bar button{margin-left:10px;text-decoration:underline}
-  .resume-row{display:flex;gap:10px;max-width:640px;margin:12px auto}
+  .pause-tools{display:flex;justify-content:center;margin:0 auto 10px}
+.pause-tools .win-btn{background:var(--lime);font-size:16px;min-height:44px}
+.paused{max-width:680px;margin:3vh auto;overflow-wrap:anywhere}
+.paused .go{margin-top:20px;max-width:360px}
+.paused p{line-height:1.55}
+.resume-row{display:flex;gap:10px;max-width:640px;margin:12px auto}
 .resume-row .go{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:clamp(15px,3vw,20px)}
 .resume-row [data-forget]{min-width:46px;font-size:24px}
 </style>
@@ -788,6 +793,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const common={owner,savedAt:Date.now(),mode:a.mode,room:a.roomCode,muted:isMuted,backup:backupMode||usingBackup};
       let record;
       if(a.mode==='host'){
+        if(a.game.deadline&&!a.game.paused)a.game.remainingMs=Math.max(1,a.game.deadline-Date.now());
         record={...common,game:a.game,seconds:a.timerSeconds,demo:a.isLocalDemo,id:a.myPlayerId,
           ui:a.isLocalDemo?a.ui:null,invitation};
       }else{
@@ -821,8 +827,31 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     reconnecting=usingBackup=false;
     try{sessionStorage.removeItem(snapshotKey)}catch{}
   }
+  function canPause(g){
+    return g.phase==='icebreaker'||g.phase==='response'||
+      (g.phase==='voting'&&g.matchups[g.currentMatchupIdx]&&!g.matchups[g.currentMatchupIdx].tallied);
+  }
+  function freezeStage(reason,restored=false){
+    const g=appState.game;
+    if(appState.mode!=='host'||!canPause(g)||g.paused)return;
+    clearInterval(timerInterval);
+    clearTimeout(botActionTimeout);
+    g.remainingMs=g.deadline?Math.max(1,restored?(g.remainingMs??g.timeLeft*1000):g.deadline-Date.now()):0;
+    g.timeLeft=Math.ceil(g.remainingMs/1000);
+    g.deadline=0;
+    g.paused=reason;
+  }
+  function continueStage(){
+    const g=appState.game;
+    if(appState.mode!=='host'||!g.paused||!canPause(g)||(!appState.isLocalDemo&&appState.peerStatus!=='ready'))return;
+    g.paused='';
+    g.deadline=g.remainingMs?Date.now()+g.remainingMs:0;
+    restartStage();
+    broadcastState();
+  }
   function restartStage(){
     const g=appState.game;
+    if(g.paused)return;
     const actions={icebreaker:forceFinishIcebreakers,response:forceFinishResponses,voting:tallyCurrentMatchup};
     const expire=actions[g.phase];
     if(!expire || (g.phase==='voting'&&g.matchups[g.currentMatchupIdx]?.tallied))return;
@@ -851,6 +880,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       invitation=r.invitation||'';
       usingBackup=!!r.backup;
       for(const player of r.game.players)player.connId=null;
+      freezeStage('restore',true);
       if(!r.demo)startHostP2P(true);
       restartStage();
       render();
@@ -903,7 +933,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(Date.now()-queuedSent>1200)resendQueued();
   }
   function resendQueued(){
-    if(!queued||!hostConn?.open)return;
+    if(appState.game.paused||!queued||!hostConn?.open)return;
     queuedSent=Date.now();
     try{hostConn.send(queued.msg)}catch{reconnectClient('Нет подтверждения от ведущего.')}
   }
@@ -1124,6 +1154,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       if(usingBackup||appState.game.phase==='lobby')return startBackup();
       if(leaving||appState.mode!=='host'||appState.peerStatus==='error')return;
       appState.peerStatus='error';
+      freezeStage('network');
       appState.peerError='Связь прервалась. Партия сохранена. Возвращаем комнату…';
       render();
       const epoch=generation;
@@ -1353,7 +1384,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       roundTitle: cfg.title,
       minWords: cfg.minWords,
       isFinal: cfg.isFinal,
-      timeLeft: g.timeLeft,
+      timeLeft: g.timeLeft,paused:!!g.paused,
       players: g.players.map(p => ({
         id: p.id, name: p.name, colorIdx: p.colorIdx, emoji: p.emoji,
         score: p.score, royaltyTotal: p.royaltyTotal, isBot: p.isBot,
@@ -1444,6 +1475,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const id=conn ? conn.playerId : appState.myPlayerId;
     if(!g.players.some(p=>p.id===id && (conn ? p.connId===conn.peer : p.isHostLocal)))return;
     if(data.type==='PING'){try{conn?.send({type:'PONG'})}catch{}return}
+    if(g.paused)return;
     if(data.round!==g.round || (data.gameId && data.gameId!==g.gameId))return;
     const cfg=ROUND_CONFIG[g.round];
     if(data.type==='SUBMIT_ICEBREAKER' && g.phase==='icebreaker'){
@@ -1494,20 +1526,21 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       try{sessionStorage.removeItem(snapshotKey)}catch{}
       appState.peerStatus='error';appState.peerError=msg.reason;render();return;
     }
-    if(msg?.type==='CLOCK'){updateTimer(msg.seconds);return;}
+    if(msg?.type==='CLOCK'){if(!appState.game.paused)updateTimer(msg.seconds);return;}
     if(msg?.type!=='STATE_SYNC')return;
     appState.peerStatus='ready';
     if(!appState._clientMeta)try{sessionStorage.setItem('sobes:'+appState.roomCode,JSON.stringify(appState.identity))}catch{}
     const p = msg.payload;
     if(p.myIceAnswersCount>appState._clientMeta?.myIceAnswersCount)appState.ui.iceDraft='';
     if(p.myResponsesCount>appState._clientMeta?.myResponsesCount)resetLocalComposer();
-    const editing=document.activeElement?.id==='ice-input' && p.phase==='icebreaker'
+    const editing=!p.paused&&document.activeElement?.id==='ice-input' && p.phase==='icebreaker'
       && appState._clientMeta?.myIceAnswersCount===p.myIceAnswersCount;
     const prevPhase = appState.game.phase;
     const prevMatchupId = appState.game.matchups?.[0]?.id;
 
     appState.game.phase = p.phase;
     appState.game.round = p.round;
+    appState.game.paused=!!p.paused;
     appState.game.timeLeft = p.timeLeft;
     appState.game.players = p.players;
     appState.game.icebreakerPrompts[appState.myPlayerId] = p.myPrompts;
@@ -1614,7 +1647,9 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     }
     appState.game.timeLeft = seconds;
     timerInterval = setInterval(() => {
+      if(appState.game.paused||appState.game.deadline!==deadline)return;
       updateTimer(Math.max(0,Math.ceil((deadline-Date.now())/1000)));
+      if(appState.game.timeLeft>0)saveTab();
       for(const c of Object.values(clientConns)){
         try{if(c.open && c.playerId)c.send({type:'CLOCK',seconds:appState.game.timeLeft})}catch{}
       }
@@ -1668,6 +1703,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const g = appState.game;
     const cfg = ROUND_CONFIG[g.round];
     botActionTimeout = setTimeout(() => {
+      if(g.paused||g!==appState.game)return;
       if (g.phase !== 'icebreaker') return;
       g.players.forEach(p => {
         if (!p.isBot) return;
@@ -1778,6 +1814,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const g = appState.game;
     const cfg = ROUND_CONFIG[g.round];
     botActionTimeout = setTimeout(() => {
+      if(g.paused||g!==appState.game)return;
       if (g.phase !== 'response') return;
       g.players.forEach(p => {
         if (!p.isBot || g.responses[p.id]?.length===2) return;
@@ -1925,6 +1962,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(!restore)startPhaseTimer(appState.timerSeconds?30:0,tallyCurrentMatchup);
     broadcastState();
     botActionTimeout = setTimeout(() => {
+      if(g.paused||g!==appState.game)return;
       if (g.phase !== 'voting' || !g.matchups[g.currentMatchupIdx] || g.matchups[g.currentMatchupIdx].tallied) return;
       g.players.forEach(p => {
         if (!p.isBot || !mayVote(m,p.id)) return;
@@ -2126,7 +2164,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if (appState.mode === 'landing') {
       root.innerHTML = renderLanding();
     } else if (appState.mode === 'host') {
-      root.innerHTML = renderHostView();
+      const g=appState.game;
+      root.innerHTML = g.paused?pauseView(true):((canPause(g)?'<div class="pause-tools"><button class="win-btn" id="btn-pause">Ⅱ Пауза</button></div>':'')+renderHostView());
     } else {
       root.innerHTML = `<header class="pad-head"><b>СОБЕС!</b><span>${escapeHtml(appState.myName)} · ${escapeHtml(appState.roomCode)}</span><button aria-label="Звук" id="pad-sound">${soundIcon()}</button></header>`+renderClientView();
       document.getElementById('pad-sound').onclick=e=>{isMuted=!isMuted;e.currentTarget.innerHTML=soundIcon()};
@@ -2231,6 +2270,21 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         </div>
       </section></div>`;
   }
+  function pauseView(host){
+    const g=appState.game;
+    const people=g.players.filter(p=>!p.isBot&&!p.isHostLocal);
+    const connected=people.filter(p=>p.connId).length;
+    const reason=g.paused==='restore'?'Комната восстановлена':g.paused==='network'?'Перерыв из-за связи':'Игра на паузе';
+    return `<section class="sheet stage paused" role="status">
+      <div class="cap">Раунд ${g.round} · ${g.phase==='voting'?'Голосование':g.phase==='icebreaker'?'Разминка':'Собеседование'}</div>
+      ${getMascotSVG(110)}
+      <h2>${host?reason:'Игра на паузе'}</h2>
+      ${g.timeLeft?'<b>Осталось <span data-clock>'+g.timeLeft+'с</span></b>':''}
+      ${host?`${people.length?`<p>На связи ${connected} из ${people.length} · ${people.map(p=>(p.connId?'✓ ':'… ')+escapeHtml(p.name)).join(' · ')}</p>`:''}
+        <button id="btn-resume" class="win-btn go" ${!appState.isLocalDemo&&appState.peerStatus!=='ready'?'disabled':''}>▶ Продолжить</button>`:
+        '<p>Ждём ведущего. Твой прогресс сохранён.</p>'}
+    </section>`;
+  }
   function renderHostView(){
     const g=appState.game, ice=g.phase==='icebreaker';
     if(g.phase==='lobby')return renderHostLobby();
@@ -2260,6 +2314,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         ${error?`<p class="err">${escapeHtml(appState.peerError)}</p><button id="retry" class="win-btn go">Подключиться снова</button>${relayButton()}`:''}
         <button id="btn-back-menu" class="win-btn">К выбору комнаты</button></section>`;
     }
+    if(g.paused)return pauseView(false);
     if(g.phase==='lobby')return `<section class="sheet stage"><span class="tag">Ты в игре</span>${getMascotSVG(105)}
       <h2>Привет, ${escapeHtml(appState.myName)}!</h2><p>Оставь вкладку открытой. Здесь появится первый вопрос, когда ведущий начнёт игру.</p>
       <div class="roster">${g.players.map(p=>`<div class="person"><span class="face">${p.emoji}</span><b>${escapeHtml(p.name)}</b></div>`).join('')}</div></section>`;
@@ -2609,6 +2664,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const btnStart = q('btn-start-game');
     if (btnStart) btnStart.onclick = () => startRound(1);
 
+    if(q('btn-pause'))q('btn-pause').onclick=()=>{freezeStage('manual');broadcastState()};
+    if(q('btn-resume'))q('btn-resume').onclick=continueStage;
     // Host skip
     const btnSkip = q('btn-host-skip');
     if (btnSkip) btnSkip.onclick = () => {
@@ -2802,6 +2859,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     });
     window.addEventListener('offline',()=>{
       if(appState.mode!=='host'||appState.isLocalDemo||leaving)return;
+      freezeStage('network');
       destroyPeer();
       for(const player of appState.game.players)player.connId=null;
       appState.peerStatus='error';

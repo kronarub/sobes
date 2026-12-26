@@ -20,12 +20,12 @@ const player = 'Кандидат 42';
 const draft = 'Карманный принтер съел мою любимую кружку';
 const words = (phone, selector='.ph-tray') => phone.locator(selector+' [data-tray-idx]').allTextContents();
 
-async function roster(host) {
+async function roster(host,timed=false) {
   const people = host.locator('.roster .person');
   await people.filter({hasText:player}).locator('small').filter({hasText:/Пишет|В игре/}).waitFor();
   assert.equal(await people.count(),3);
   assert.equal(await people.filter({hasText:player}).count(),1);
-  assert.equal(await host.locator('[data-clock]').count(),0);
+  assert.equal(await host.locator('[data-clock]').count(),timed?1:0);
 }
 
 async function scores(page) {
@@ -42,6 +42,13 @@ async function scores(page) {
   return rows;
 }
 
+async function resumeGame(host,phone){
+  await phone.waitForSelector('.paused');
+  assert.equal(await phone.locator('#btn-resume,#btn-pause,#ice-input,[data-vote-target]').count(),0);
+  assert.deepEqual(await phone.locator('[data-clock]').allTextContents(),await host.locator('[data-clock]').allTextContents());
+  await host.click('#btn-resume:enabled');
+  await phone.locator('.paused').waitFor({state:'hidden'});
+}
 async function closedTabs(browser,url){
   const profile=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'sobes-host-'));
   const launch=()=>chromium.launchPersistentContext(profile,{channel:'chrome'});
@@ -55,17 +62,21 @@ async function closedTabs(browser,url){
     await h.click('#btn-create-host');
     await h.waitForSelector('#btn-copy-link:enabled');
     const link=await h.getAttribute('#btn-copy-link','data-url');
-    await h.click('[data-timer="0"]');
+    await h.click('[data-timer="120"]');
     for(let i=0;i<2;i++)await h.click('#btn-add-bot');
     await p.goto(link);
     await p.fill('#input-join-name',player);
     await p.tap('#btn-join-game');
-    await roster(h);
+    await roster(h,true);
     await h.click('#btn-start-game:enabled');
     await p.fill('#ice-input','У меня есть целых пять слов');
     await p.tap('#btn-submit-ice');
     await p.getByText('Разминка 2/3',{exact:false}).first().waitFor();
     await p.fill('#ice-input',draft);
+    await h.click('#btn-pause');
+    await resumeGame(h,p);
+    assert.equal(await p.inputValue('#ice-input'),draft);
+    console.log('Manual host pause blocked phone controls and retained active draft');
     const prompt=await p.innerText('.ph-ice h2');
     await p.close();
     for(const name of ['Новичок',player]){
@@ -84,13 +95,14 @@ async function closedTabs(browser,url){
     await p.waitForSelector('#ice-input');
     assert.equal(await p.inputValue('#ice-input'),draft);
     assert.equal(await p.innerText('.ph-ice h2'),prompt);
-    await roster(h);
+    await roster(h,true);
     console.log('QR reopened after closing player tab with draft and slot intact');
     await screen.setOffline(true);
     await h.locator('.net-bar').filter({hasText:'Нет сети'}).waitFor();
     await p.locator('#retry').waitFor();
     await screen.setOffline(false);
-    await roster(h);
+    await resumeGame(h,p);
+    await roster(h,true);
     await p.waitForSelector('#ice-input');
     assert.equal(await p.inputValue('#ice-input'),draft);
     console.log('Host offline and online, room and player recovered');
@@ -105,8 +117,9 @@ async function closedTabs(browser,url){
     p=await mobile.newPage();
     await p.goto(url);
     await p.tap('[data-resume]');
+    await resumeGame(h,p);
     await p.waitForSelector('#ice-input');
-    await roster(h);
+    await roster(h,true);
     assert.equal(await p.inputValue('#ice-input'),draft);
     assert.equal(await p.innerText('.ph-ice h2'),prompt);
     await p.tap('#btn-submit-ice');
@@ -173,6 +186,7 @@ async function run(host,phone,url) {
         assert.equal(selection.length,3);
         const prompt=await phone.innerText('.ph-compose h2');
         await host.reload();
+        await resumeGame(host,phone);
         await host.locator('.stage .roster').waitFor();
         await roster(host);
         await label.waitFor();
