@@ -748,8 +748,9 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     return p && [p.gameId,p.round,p.phase,p.myIceAnswersCount,p.myResponsesCount,p.currentMatchup?.id].join('|');
   }
   function saveTab(){
-    if(leaving||appState.mode==='landing'||typeof sessionStorage==='undefined')return;
+    if(leaving||appState.mode==='landing')return;
     try{
+      if(typeof sessionStorage==='undefined')return;
       const a=appState;
       const common={savedAt:Date.now(),mode:a.mode,room:a.roomCode,muted:isMuted,backup:backupMode||usingBackup};
       let record;
@@ -787,11 +788,12 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   function restoreTab(){
     let r;
     try{r=JSON.parse(sessionStorage.getItem(snapshotKey))}catch{return false}
-    if(!r||Date.now()-r.savedAt>6*3600000||!/^[A-Z0-9]{4}$/.test(r.room))return false;
+    if(!r||!Number.isFinite(r.savedAt)||Date.now()-r.savedAt>6*3600000||!/^[A-Z0-9]{4}$/.test(r.room))return false;
     const requested=new URLSearchParams(location.search).get('room')?.toUpperCase();
     if(requested && (r.room!==requested||r.mode!=='client'))return false;
     isMuted=!!r.muted;
-    if(r.mode==='host'&&r.game?.players){
+    if(r.mode==='host'&&Array.isArray(r.game?.players)&&r.game.players.every(p=>p&&typeof p.id==='string')&&
+       [1,2,3].includes(r.game.round)&&['lobby','icebreaker','response','voting','round_results','final_results'].includes(r.game.phase)){
       Object.assign(appState,{mode:'host',roomCode:r.room,isLocalDemo:r.demo,game:r.game,
         timerSeconds:r.seconds,myPlayerId:r.id,peerStatus:r.demo?'ready':'connecting'});
       if(r.demo)Object.assign(appState.ui,r.ui);
@@ -804,7 +806,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       showToast('Партия восстановлена');
       return true;
     }
-    if(r.mode==='client'&&r.identity){
+    if(r.mode==='client'&&r.identity?.id&&typeof r.identity.name==='string'){
       resumeDraft=r.draft;
       queued=r.queued;
       reconnecting=r.acknowledged;
@@ -833,6 +835,9 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   function retryClient(){
     clearTimeout(retryTimer);retryTimer=0;
     if(leaving||appState.mode!=='client')return;
+    if(navigator.onLine===false){
+      retryTimer=setTimeout(retryClient,3000);return;
+    }
     joinRoomP2P(appState.roomCode,appState.myName,usingBackup,true);
   }
   function restoreDraft(p){
@@ -1006,7 +1011,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           hostConn.send({type:'JOIN',playerId:identity.id,name:identity.name,key:identity.key});
         }else if(hostConn?.peer===key){
           if(msg.type==='CLOSED'){
-            appState.peerStatus='error';appState.peerError='Ведущий закрыл подключение.';render();
+            destroyPeer();forgetTab();appState.mode='landing';render();showToast('Ведущий закрыл подключение.');
           }else handleClientIncoming(msg);
         }
       });
@@ -1260,7 +1265,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       return;
     }
     if(msg.type!=='JOIN'){
-      if(queued)return;
+      if(queued){showToast('Ждём подтверждения от ведущего');return}
       msg.gameId=appState._clientMeta?.gameId;
       queued={step:stepOf(appState._clientMeta),msg};
       queuedSent=Date.now();saveTab();
@@ -1405,6 +1410,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   function handleClientIncoming(msg) {
     lastContact=Date.now();
     if(msg?.type==='PONG')return;
+    if(msg?.type==='END_ROOM'){
+      destroyPeer();forgetTab();appState.mode='landing';
+      history.replaceState(null,'',location.pathname);
+      render();showToast('Ведущий закрыл комнату.');return;
+    }
     if(msg?.type==='REJECT'){
       reconnecting=false;destroyPeer();
       appState.peerStatus='error';appState.peerError=msg.reason;render();return;
@@ -1542,6 +1552,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   function startRound(roundNum) {
     const g = appState.game;
+    if(g.phase==='lobby')g.players=g.players.filter(p=>p.isHostLocal||p.isBot||p.connId);
     if (g.players.length < 3) {
       SFX.error();
       showToast('Нужно минимум 3 игрока (можно добавить ботов!)');
@@ -2122,7 +2133,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   function renderHostLobby(){
     const g=appState.game, n=g.players.length, demo=appState.isLocalDemo,ready=appState.peerStatus==='ready';
-    const missing=3-n;
+    const missing=3-g.players.filter(p=>p.isHostLocal||p.isBot||p.connId).length;
     return `<div class="lobby">
       <section class="sheet ticket">
         ${demo?`${getMascotSVG(152)}<h2>Пробная игра</h2><p>Ты и боты на одном экране. Можно пройти все три раунда.</p>`:`
@@ -2422,18 +2433,20 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     const q = (id) => document.getElementById(id);
 
     // Main controls
+    function quit(){
+      if(appState.mode==='host'&&!appState.isLocalDemo){
+        for(const c of Object.values(clientConns))try{if(c.open)c.send({type:'END_ROOM'})}catch{}
+      }
+      SFX.click();
+      destroyPeer();clearInterval(timerInterval);clearTimeout(botActionTimeout);
+      if(location.search||location.hash)history.replaceState(null,'',location.pathname);
+      forgetTab();appState.mode='landing';render();
+    }
     const btnHome = q('btn-home-nav');
     if (btnHome) btnHome.onclick = () => {
       if(appState.mode==='landing')return;
       if(appState.mode==='host'&&appState.game.phase!=='final_results'&&!confirm('Закрыть комнату и завершить игру?'))return;
-      SFX.click();
-      destroyPeer();
-      clearInterval(timerInterval);
-      clearTimeout(botActionTimeout);
-      if(location.search||location.hash)history.replaceState(null,'',location.pathname);
-      forgetTab();
-      appState.mode = 'landing';
-      render();
+      quit();
     };
 
     const btnMute = q('btn-mute');
@@ -2470,15 +2483,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     // Lobby
     if(q('retry'))q('retry').onclick=()=>{retries=0;retryClient()};
     const btnBack = q('btn-back-menu');
-    if (btnBack) btnBack.onclick = () => {
-      SFX.click();
-      destroyPeer();
-      clearInterval(timerInterval);
-      if(location.search||location.hash)history.replaceState(null,'',location.pathname);
-      forgetTab();
-      appState.mode = 'landing';
-      render();
-    };
+    if(btnBack)btnBack.onclick=quit;
 
     if(q('alternate'))q('alternate').onclick=()=>startBackup();
     if(q('restart-host'))q('restart-host').onclick=()=>startHostP2P(true);
@@ -2509,7 +2514,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         const kid = el.dataset.kick;
         const kicked=appState.game.players.find(p=>p.id===kid);
         if(kicked?.isHostLocal)return;
-        clientConns[kicked?.connId]?.close();
+        const conn=clientConns[kicked?.connId];
+        if(conn)try{conn.send({type:'END_ROOM'});setTimeout(()=>conn.close(),250)}catch{}
         appState.game.players = appState.game.players.filter(p => p.id !== kid);
         SFX.chipRemove();
         broadcastState();
@@ -2705,7 +2711,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     window.addEventListener('online',syncAfterSleep);
     window.addEventListener('offline',()=>{if(appState.mode==='client'&&appState.peerStatus==='ready')reconnectClient('Нет сети. Ждём подключения…')});
     setInterval(heartbeat,5000);
-    if(!restoreTab())render();
+    try{if(!restoreTab())render()}catch{
+      destroyPeer();forgetTab();resetGameToLobby();appState.mode='landing';render();
+      showToast('Не удалось восстановить сохранение. Можно начать новую игру.');
+    }
   });
 })();
 </script>

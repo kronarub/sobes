@@ -74,7 +74,21 @@ async function run(host,phone,url) {
         assert.equal(await input.inputValue(),draft);
         console.log('Phone resumed question 2 with draft and identity');
       }
-      await phone.tap('#btn-submit-ice:enabled');
+      if(round===2 && i===1){
+        await phone.context().setOffline(true);
+        await phone.locator('#retry').waitFor();
+        await new Promise(resolve=>setTimeout(resolve,2400));
+        await phone.context().setOffline(false);
+        await label.waitFor();
+        assert.equal(await input.inputValue(),text);
+        await roster(host);
+        console.log('Offline and online phone retained its draft');
+      }
+      if(round===1 && i===1){
+        // Lose the response acknowledgment during an immediate reload.
+        await phone.evaluate(()=>{ document.querySelector('#btn-submit-ice').click(); location.reload(); });
+        console.log('Reload immediately after submit');
+      }else await phone.tap('#btn-submit-ice:enabled');
     }
 
     for(let i=1;i<=(round===3?1:2);i++){
@@ -126,6 +140,12 @@ async function run(host,phone,url) {
       await ballot.getByText('Голоса подсчитаны!').waitFor();
       const votes=await host.locator('.vt-paper footer span').allTextContents();
       assert.equal(votes.reduce((sum,v)=>sum+parseInt(v,10),0),round===3?3:1);
+      if(round===1&&n===2){
+        await host.reload();
+        await host.waitForSelector('#btn-next-matchup');
+        assert.deepEqual(await host.locator('.vt-paper footer span').allTextContents(),votes);
+        console.log('Restored tallied matchup without a second payout');
+      }
       await host.click('#btn-next-matchup');
     }
     assert.equal(ballots,1);
@@ -154,11 +174,11 @@ async function run(host,phone,url) {
       p.on('pageerror',err=>errors.push(err.message));
     }
     try{
-      await run(host,phone,'http://127.0.0.1:'+server.address().port+'/');
+      await run(host,phone,process.env.LIVE_SITE || 'http://127.0.0.1:'+server.address().port+'/');
       assert.deepEqual(errors,[]);
     }catch(err){
       for(const p of [host,phone])console.log((await p.locator('body').innerText()).slice(0,600));
-      console.log('Browser errors:',errors);
+      console.log('Browser error count:',errors.length);
       throw err;
     }
   }finally{await browser.close()}

@@ -73,3 +73,30 @@ jobs:
         run: node browser-test.cjs
         env:
           RELAY_SITE: https://kronarub.github.io/sobes/
+
+  live-recovery:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      LIVE_SITE: https://kronarub.github.io/sobes/
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - run: node timer-test.cjs
+      - run: node recovery-test.cjs
+  mixed:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0 jsqr@1.4.0 pngjs@7.0.0
+      - run: npx --yes playwright@1.55.0 install --with-deps firefox
+      - run: node mixed-test.cjs
