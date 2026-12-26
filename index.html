@@ -990,6 +990,23 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     appliedRevision=p.revision||0;
     if(appliedRevision&&hostConn?.open)try{reportRevision('STATE_ACK')}catch{}
   }
+  let probeStarted=0;
+  function switchChannel(){
+    const d=discovery, next=d?.standby;
+    if(!next?.open||!next.seen||Date.now()-next.seen>6500||d.switching||
+       appState.mode!=='client'||appState.peerStatus!=='ready'||!appState._clientMeta)return false;
+    d.standby=null;
+    d.switching=Date.now();
+    record(routeName(next.peer)+'.switch',Date.now()-lastContact);
+    hostConn=next;
+    const player=appState.identity;
+    next.send({type:'JOIN',playerId:player.id,name:player.name,key:player.key});
+    // A delayed STATE_SYNC can be recovered by PING without resending the answer.
+    setTimeout(()=>{
+      if(discovery===d&&d.switching&&hostConn===next)reconnectClient('Нет подтверждения от ведущего.');
+    },4500);
+    return true;
+  }
   function heartbeat(){
     if(!leaving&&appState.mode==='host'&&appState.game.paused)refreshConfirmations();
     if(!leaving&&appState.mode==='client'&&appState.peerStatus==='connecting'&&hostConn?.open){
@@ -997,7 +1014,25 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       return;
     }
     if(leaving||appState.mode!=='client'||appState.peerStatus!=='ready')return;
-    if(!hostConn?.open||Date.now()-lastContact>8500){record('heartbeat.lost',Date.now()-lastContact);return reconnectClient('Ведущий не отвечает.')}
+    const gap=Date.now()-lastContact;
+    const spare=discovery?.standby;
+    if(spare?.open)spare.send({type:'CHECK'});
+    if(discovery?.switching){try{reportRevision('PING')}catch{}return}
+    if(!hostConn?.open){
+      if(!switchChannel())reconnectClient('Канал связи закрылся.');
+      return;
+    }
+    if(gap>3800){
+      if(!probeStarted){
+        probeStarted=Date.now();record('heartbeat.probe',gap);
+        setTimeout(()=>{if(probeStarted&&Date.now()-probeStarted>=900)heartbeat()},1000);
+      }else if(Date.now()-probeStarted>=900){
+        if(switchChannel())return;
+        if(gap>8500&&Date.now()-probeStarted>2000){
+          record('heartbeat.lost',gap);return reconnectClient('Ведущий не отвечает.');
+        }
+      }
+    }
     try{reportRevision('PING')}catch{return reconnectClient('Связь прервалась.')}
     if(queued&&Date.now()-queuedSent>3000)resendQueued();
   }
@@ -1245,7 +1280,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(discovery)return discovery.opening;
     const hosting=!identity, current=generation;
     record('discovery.load');
-    const active=discovery={rooms:[],opening:null};
+    const active=discovery={rooms:[],opening:null,standby:null,switching:0};
+    const marker=hosting?crypto.randomUUID():null;
     const alive=()=>discovery===active && current===generation&&!leaving;
     active.opening=(async()=>{
       const {joinRoom,joinNostr}=await loadDiscovery();
@@ -1282,7 +1318,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         const [send,receive]=room.makeAction('sobes');
         const session=id=>({
           peer:prefix+id,open:true,
-          send(data){send(JSON.stringify(data),id).catch(()=>{})},
+          send(data){send(JSON.stringify(data),id).catch(()=>{if(alive())record(routeName(prefix)+'.send-error')})},
           close(){this.open=false;this.send({type:'CLOSED'})}
         });
         room.onPeerJoin(id=>{
@@ -1291,7 +1327,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           const c=session(id);
           clientConns[c.peer]=c;
           const greet=()=>{
-            if(alive()&&clientConns[c.peer]===c&&!c.playerId)c.send({type:'HELLO'});
+            if(alive()&&clientConns[c.peer]===c&&!c.playerId)c.send({type:'HELLO',marker});
           };
           greet();
           for(const delay of [1200,3500,7500])setTimeout(greet,delay);
@@ -1303,10 +1339,21 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           const key=prefix+id;
           if(hosting){
             const c=clientConns[key];
+            if(c?.open&&msg?.type==='CHECK'){c.send({type:'HERE'});return}
             if(c?.open)handleHostIncoming(c,msg);
           }else if(msg?.type==='HELLO'&&appState.peerStatus==='connecting'&&(!hostConn||hostConn.peer===key)){
             hostConn ||= session(id);
+            hostConn.marker=msg.marker;hostConn.remoteId=id;
             hostConn.send({type:'JOIN',playerId:identity.id,name:identity.name,key:identity.key});
+          }else if(msg?.type==='HELLO'&&hostConn?.peer!==key&&hostConn?.remoteId===id&&
+                   hostConn.marker&&msg.marker===hostConn.marker&&active.standby?.peer!==key){
+            // Only reuse a second channel from the same host instance and Trystero peer.
+            const spare=active.standby=session(id);
+            spare.marker=msg.marker;spare.remoteId=id;
+            spare.send({type:'CHECK'});
+          }else if(msg?.type==='HERE'&&active.standby?.peer===key){
+            if(!active.standby.seen)record(routeName(key)+'.standby');
+            active.standby.seen=Date.now();
           }else if(hostConn?.peer===key){
             if(msg?.type==='CLOSED'){
               destroyPeer();forgetTab();appState.mode='landing';render();showToast('Ведущий закрыл подключение.');
@@ -1318,7 +1365,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           const key=prefix+id;
           record(routeName(prefix)+'.close');
           if(hosting)removeConnection(clientConns[key]);
-          else if(hostConn?.peer===key)reconnectClient('Потеряна связь с ведущим.');
+          else if(active.standby?.peer===key)active.standby=null;
+          else if(hostConn?.peer===key&&!switchChannel())reconnectClient('Потеряна связь с ведущим.');
         });
       }
       try{listen(joinRoom,'alt-')}catch{}
@@ -1336,7 +1384,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     appState.peerError='';
     render();
     if(!hosting&&reconnecting)setTimeout(()=>{
-      if(generation===current&&appState.peerStatus==='connecting'&&discovery&&!discovery.found&&!hostConn)
+      if(generation===current&&appState.peerStatus==='connecting'&&discovery&&!discovery.found&&!discovery.relay&&!hostConn)
         reconnectClient('Повторяем поиск ведущего…');
     },8500);
     const timeout=setTimeout(()=>{
@@ -1389,7 +1437,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   function destroyPeer() {
     dropBackup();
     backupMode=false;
-    generation++;
+    generation++;probeStarted=0;
     const old=peer;
     Object.keys(clientConns).forEach(k => delete clientConns[k]);
     peer=null;
@@ -1738,6 +1786,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         conn.confirmedAt=Date.now();
       }
       if(data.type==='PING'){
+        if(conn.lastPing&&Date.now()-conn.lastPing>4500)record('host.ping-gap',Date.now()-conn.lastPing);
+        conn.lastPing=Date.now();
         try{conn.send({type:'PONG',revision:g.revision,seconds:g.timeLeft})}catch{}
         if(!matches){
           record('state.resync');
@@ -1787,6 +1837,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   }
 
   function handleClientIncoming(msg) {
+    if(probeStarted){record('heartbeat.recovered',Date.now()-lastContact);probeStarted=0}
     lastContact=Date.now();
     if(msg?.type==='PONG'||msg?.type==='CLOCK'){
       if(!appState.game.paused&&Number.isFinite(msg.seconds)&&
@@ -1807,6 +1858,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
     if(msg?.type!=='STATE_SYNC'||!msg.payload)return;
     if(msg.payload.revision&&msg.payload.revision<appliedRevision)return;
+    if(discovery?.switching){
+      record(routeName(hostConn.peer)+'.switched',Date.now()-discovery.switching);
+      discovery.switching=0;
+    }
     appState.peerStatus='ready';
     if(!appState._clientMeta)record(routeName(hostConn?.peer)+'.ready',Date.now()-attemptStart);
     if(!appState._clientMeta)try{sessionStorage.setItem('sobes:'+appState.roomCode,JSON.stringify(appState.identity))}catch{}

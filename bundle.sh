@@ -21,7 +21,42 @@ fs.writeFileSync(path,src);
 // Non-trickle SDP: send once relay candidates are ready instead of waiting
 // 5 s per side for every unreachable server. A slow relay still has 5 s.
 const peerPath='node_modules/trystero/src/peer.js';
-const peer=fs.readFileSync(peerPath,'utf8');
+// Firefox can report disconnected for a fraction of a second while the
+// existing data channel is still open. Only retire it if the gap persists.
+let peer=fs.readFileSync(peerPath,'utf8');
+if(!peer.includes('let disconnectGrace')){
+  const start=peer.indexOf('  pc.onconnectionstatechange =');
+  const end=peer.indexOf('  pc.ontrack =',start);
+  if(start<0||end<0)throw Error('Check Trystero lifecycle before bundling');
+  peer=peer.slice(0,start)+`
+  let disconnectGrace
+  pc.onconnectionstatechange = () => {
+    clearTimeout(disconnectGrace)
+    if (pc.connectionState === 'disconnected') {
+      disconnectGrace = setTimeout(() => {
+        if (pc.connectionState === 'disconnected') {handlers.close?.(); pc.close()}
+      }, 5000)
+    } else if (['failed', 'closed'].includes(pc.connectionState)) {
+      handlers.close?.()
+    }
+  }
+
+`+peer.slice(end);
+  fs.writeFileSync(peerPath,peer);
+}
+// An old channel can fail after a new one has taken the same peer ID.
+const roomPath='node_modules/trystero/src/room.js';
+let room=fs.readFileSync(roomPath,'utf8');
+for(const [before,after] of [
+  ['close: () => exitPeer(id)','close: () => peerMap[id] === peer && exitPeer(id)'],
+  ['error: () => exitPeer(id)','error: () => peerMap[id] === peer && exitPeer(id)'],
+  ['data: d => handleData(id, d)','data: d => peerMap[id] === peer && handleData(id, d)']
+]){
+  if(room.includes(after))continue;
+  if(!room.includes(before))throw Error('Check Trystero room callbacks before bundling');
+  room=room.replace(before,after);
+}
+fs.writeFileSync(roomPath,room);
 if(!peer.includes('const relayReady =')){
   const start=peer.indexOf('    await Promise.race([');
   const end=peer.indexOf('    return {',start);
