@@ -80,8 +80,7 @@ const server=http.createServer((req,res)=>{
         if(round===1 && i===1 && !process.env.BACKUP){
           const savedPrompt=await phone.innerText('.ph-ice h2');
           await phone.reload();
-          assert.equal(await phone.inputValue('#input-join-name'),'Тест');
-          await phone.tap('#btn-join-game');
+          // The same tab resumes automatically.
           await phone.waitForSelector('#ice-input');
           assert.equal(await phone.innerText('.ph-ice h2'),savedPrompt);
           assert((await phone.innerText('.ph-stripe')).includes('2/3'));

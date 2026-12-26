@@ -1,0 +1,165 @@
+const {chromium} = require('playwright-core');
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+
+const mime = {'.js':'text/javascript', '.mjs':'text/javascript', '.woff2':'font/woff2', '.html':'text/html; charset=utf-8'};
+const server = http.createServer((req, res) => {
+  const pathname = new URL(req.url, 'http://localhost').pathname;
+  const file = pathname === '/' ? '/index.html' : pathname;
+  if (!/^\/(index\.html|backup\.mjs|assets\/[\w.-]+)$/.test(file)) return res.writeHead(404).end();
+  fs.readFile(path.join(__dirname,file), (err,data) => {
+    if (err) return res.writeHead(404).end();
+    res.writeHead(200, {'Content-Type':mime[path.extname(file)] || 'application/octet-stream','Cache-Control':'no-store'});
+    res.end(data);
+  });
+});
+
+const player = 'Кандидат 42';
+const draft = 'Карманный принтер съел мою любимую кружку';
+const words = (phone, selector='.ph-tray') => phone.locator(selector+' [data-tray-idx]').allTextContents();
+
+async function roster(host) {
+  const people = host.locator('.roster .person');
+  await people.filter({hasText:player}).locator('small').filter({hasText:/Пишет|В игре/}).waitFor();
+  assert.equal(await people.count(),3);
+  assert.equal(await people.filter({hasText:player}).count(),1);
+  assert.equal(await host.locator('[data-clock]').count(),0);
+}
+
+async function scores(page) {
+  await page.locator('.vt-ranking .vt-score').first().waitFor();
+  const rows = await page.locator('.vt-line').evaluateAll(lines => lines.map(line => ({
+    name:line.querySelector('.vt-who strong').textContent.replace(/ \(ты\)$/,''),
+    score:Number(line.querySelector('.vt-score').textContent.replace(/\s/g,'')),
+    gain:line.querySelector('.vt-gain')?.textContent || ''
+  })));
+  assert.equal(rows.length,3);
+  assert.equal(new Set(rows.map(r=>r.name)).size,3);
+  assert.equal(rows.filter(r=>r.name===player).length,1);
+  assert(rows.every(r=>Number.isFinite(r.score)) && rows.some(r=>r.score>0));
+  return rows;
+}
+
+async function run(host,phone,url) {
+  await host.goto(url);
+  await host.click('#btn-create-host');
+  await host.locator('#btn-copy-link:enabled').waitFor();
+  const link=await host.getAttribute('#btn-copy-link','data-url');
+  assert.equal(new URL(link).searchParams.has('via'),false,'Expected real PeerJS');
+  await host.click('[data-timer="0"]');
+  for(let n=0;n<2;n++)await host.click('#btn-add-bot');
+  await phone.goto(link);
+  await phone.fill('#input-join-name',player);
+  await phone.tap('#btn-join-game');
+  await roster(host);
+  await host.click('#btn-start-game:enabled');
+
+  for(let round=1;round<=3;round++){
+    for(let i=1;i<=4-round;i++){
+      const label=phone.locator('.ph-ice .ph-stripe').filter({hasText:'Разминка '+i+'/'+(4-round)});
+      await label.waitFor();
+      const input=phone.locator('#ice-input');
+      const text=round===1 && i===2 ? draft : 'Я люблю каждое утро писать стихи номер '+i;
+      await input.fill(text);
+      if(text===draft){
+        const prompt=await phone.innerText('.ph-ice h2');
+        const identity=await phone.innerText('.pad-head span');
+        await phone.reload();
+        await label.waitFor();
+        await roster(host);
+        assert.equal(await phone.innerText('.pad-head span'),identity);
+        assert.equal(await phone.innerText('.ph-ice h2'),prompt);
+        assert.equal(await input.inputValue(),draft);
+        console.log('Phone resumed question 2 with draft and identity');
+      }
+      await phone.tap('#btn-submit-ice:enabled');
+    }
+
+    for(let i=1;i<=(round===3?1:2);i++){
+      const label=phone.locator('.ph-compose .ph-stripe').filter({hasText:round===3?'Финал':'Вопрос собеседования '+i+'/2'});
+      await label.waitFor();
+      await phone.tap('#btn-start-for-me');
+      if(round===1 && i===2){
+        const selection=await words(phone);
+        assert.equal(selection.length,3);
+        const prompt=await phone.innerText('.ph-compose h2');
+        await host.reload();
+        await host.locator('.stage .roster').waitFor();
+        await roster(host);
+        await label.waitFor();
+        assert.equal(await phone.innerText('.ph-compose h2'),prompt);
+        assert.deepEqual(await words(phone),selection);
+        console.log('Host recovered during answer 2, phone retained chosen words');
+      }
+      if(round===3){
+        await phone.tap('[data-select-slot=B]');
+        await phone.tap('#btn-start-for-me');
+        const a=await words(phone,'[data-select-slot=A]');
+        const b=await words(phone,'[data-select-slot=B]');
+        assert.equal(a.length,3);
+        assert.equal(b.length,3);
+        await phone.reload();
+        await label.waitFor();
+        await roster(host);
+        await phone.locator('[data-select-slot=B].ph-active').waitFor();
+        assert.deepEqual(await words(phone,'[data-select-slot=A]'),a);
+        assert.deepEqual(await words(phone,'[data-select-slot=B]'),b);
+        console.log('Phone resumed both final phrases and active second slot');
+      }
+      await phone.tap('#btn-submit-resp:enabled');
+    }
+
+    const count=round===3?1:3;
+    let ballots=0;
+    for(let n=1;n<=count;n++){
+      const ballot=phone.locator('.vt-view').filter({hasText:'Голосование '+n+' / '+count});
+      await ballot.waitFor();
+      const options=ballot.locator('[data-vote-target]');
+      if(await options.count()){
+        assert.equal(await options.count(),2);
+        await options.first().tap();
+        ballots++;
+      }
+      await host.locator('#btn-next-matchup').waitFor();
+      await ballot.getByText('Голоса подсчитаны!').waitFor();
+      const votes=await host.locator('.vt-paper footer span').allTextContents();
+      assert.equal(votes.reduce((sum,v)=>sum+parseInt(v,10),0),round===3?3:1);
+      await host.click('#btn-next-matchup');
+    }
+    assert.equal(ballots,1);
+    const before=await scores(host);
+    assert.deepEqual(await scores(phone),before);
+    if(round===1){
+      await host.reload();
+      assert.deepEqual(await scores(host),before);
+      console.log('Host recovered identical standings and round gains');
+    }
+    if(round<3)await host.click('#btn-next-round');
+    else await host.locator('#btn-play-again').waitFor();
+    console.log('Round',round,'passed with three players and no duplicate votes');
+  }
+}
+
+(async()=>{
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const browser=await chromium.launch({channel:'chrome'});
+  try{
+    const host=await browser.newPage();
+    const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
+    const errors=[];
+    for(const p of [host,phone]){
+      p.setDefaultTimeout(45000);
+      p.on('pageerror',err=>errors.push(err.message));
+    }
+    try{
+      await run(host,phone,'http://127.0.0.1:'+server.address().port+'/');
+      assert.deepEqual(errors,[]);
+    }catch(err){
+      for(const p of [host,phone])console.log((await p.locator('body').innerText()).slice(0,600));
+      console.log('Browser errors:',errors);
+      throw err;
+    }
+  }finally{await browser.close()}
+})().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>server.close());
