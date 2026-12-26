@@ -1,0 +1,20 @@
+name: Backup timing
+on:
+  push:
+    branches: [dev]
+    paths: ['speed.cjs','index.html','bundle.sh','.github/workflows/timing.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  timing:
+    strategy:
+      fail-fast: false
+      matrix:
+        signal: [MQTT, Nostr]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: sh bundle.sh
+      - run: SIGNAL=${{ matrix.signal }} node speed.cjs
