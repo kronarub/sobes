@@ -77,11 +77,28 @@ const server=http.createServer((req,res)=>{
     for(let round=1;round<=3;round++){
       for(let i=0;i<4-round;i++){
         await phone.waitForSelector('#ice-input');
+        if(round===1 && i===1 && !process.env.BACKUP){
+          const savedPrompt=await phone.innerText('.ph-ice h2');
+          await phone.reload();
+          assert.equal(await phone.inputValue('#input-join-name'),'Тест');
+          await phone.tap('#btn-join-game');
+          await phone.waitForSelector('#ice-input');
+          assert.equal(await phone.innerText('.ph-ice h2'),savedPrompt);
+          assert((await phone.innerText('.ph-stripe')).includes('2/3'));
+          console.log('Rejoined at question 2');
+        }
         await phone.fill('#ice-input','я очень люблю пить холодный чай');
         await phone.tap('#btn-submit-ice');
         await phone.waitForFunction(()=>!document.querySelector('#ice-input')?.value);
       }
       for(let i=0;i<(round===3?1:2);i++){
+        await phone.waitForSelector('#btn-start-for-me');
+        if(round===1 && !i){
+          await phone.locator('[data-bank-id]').first().tap();
+          await phone.locator('[data-tray-idx]').first().tap();
+          await phone.tap('#btn-remove-sel');
+          assert.equal(await phone.locator('[data-tray-idx]').count(),0);
+        }
         await phone.tap('#btn-start-for-me');
         if(round===3){
           await phone.tap('[data-select-slot=B]');

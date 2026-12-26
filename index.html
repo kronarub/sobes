@@ -24,7 +24,7 @@ h1,h2,h3,p{margin:0}button,input,textarea{font:inherit;color:inherit}button{back
 .links{gap:22px}
 .links #btn-mute,.pad-head button{justify-content:center;width:44px;height:44px;border:2px solid;border-radius:50%;background:var(--paper);box-shadow:2px 2px var(--ink)}
 .hero{display:grid;grid-template-columns:56fr 44fr;align-items:center;margin:0 auto 34px;width:96%}
-.hero h1{font-size:clamp(66px,12vw,150px);font-weight:950;line-height:1;letter-spacing:-.085em;transform:skew(-7deg) rotate(-3deg);margin:7px 0 25px -5px;-webkit-text-stroke:.025em var(--ink)}
+.hero h1{font-size:clamp(66px,11vw,142px);font-weight:950;line-height:1;letter-spacing:-.036em;transform:skew(-7deg) rotate(-3deg);margin:7px 0 25px -5px;-webkit-text-stroke:.012em var(--ink)}
 .hero h1 span{color:var(--orange);display:inline-block;transform:rotate(9deg);margin-left:.065em;filter:drop-shadow(.026em .03em 0 var(--ink))}
 .intro p{font-size:clamp(17px,1.9vw,24px);font-weight:650;line-height:1.28;letter-spacing:-.03em}
 .tag,.cap{font:850 13px/1.2 Onest,Arial,sans-serif;letter-spacing:.065em;text-transform:uppercase}
@@ -54,9 +54,9 @@ input::placeholder{color:#777386;font-weight:500}
 .try button{border-bottom:2px solid;min-height:35px}
 dialog{max-width:min(90vw,540px);color:var(--ink);margin:auto}dialog::backdrop{background:#1b193077;backdrop-filter:blur(4px)}
 dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
-.lobby{grid-template-columns:minmax(320px, .75fr) 1.4fr;align-items:stretch}
+.lobby{grid-template-columns:minmax(345px, .75fr) 1.4fr;align-items:stretch}
 .ticket{text-align:center;background:var(--lilac);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px}
-#qr-container{width:min(100%,274px);background:white;aspect-ratio:1;border:var(--rule);border-radius:19px;display:grid;place-items:center;padding:18px}
+#qr-container{width:min(100%,302px);background:white;aspect-ratio:1;border:var(--rule);border-radius:19px;display:grid;place-items:center;padding:11%}
 #qr-container canvas,#qr-container img{max-width:100%;height:auto!important;image-rendering:pixelated}
 .roomcode{font-weight:950;font-size:clamp(52px,5vw,76px);letter-spacing:.07em;line-height:1.06}
 .net,.note,.err{font-size:13px;line-height:1.4}
@@ -262,9 +262,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     .pad .vt-papers{grid-template-columns:1fr}
     .pad .vt-view{padding-bottom:12px}
 
+    .ticket #qr-container{grid-template-columns:minmax(0,1fr)}
+    #qr-container img,#qr-container canvas{width:100%}
     .sheet p,.stage b{overflow-wrap:anywhere}
     .person>div{flex:1}
-    .vt-view p,.vt-view h1,.vt-view h2,.vt-view h3{margin-block-start:0}
     button[hidden]{display:none}
     .ph-primary{display:block}
     #turn-report{font-size:13px}
@@ -369,6 +370,24 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   // Phase 1A: 3 Icebreaker questions per player (to harvest rich word banks)
   const ICEBREAKERS_R1 = [
+    'Что ты расскажешь инопланетянам о человеческих выходных?',
+    'Придумай отзыв на подушку, с которой невозможно расстаться.',
+    'Какой закон ты бы ввёл на один день?',
+    'О чём шепчутся твои соседи, когда ты выходишь из дома?',
+    'Объясни, почему нельзя доверять человеку в ластах.',
+    'Что случится, если отдать коту твою банковскую карту?',
+    'Какой фразой можно испортить любой торжественный момент?',
+    'Что будет, если поменять местами завтрак и тренировку?',
+    'Опиши себя глазами курьера, который везёт тебе пиццу.',
+    'О чём ты предупредишь человека, который будет жить в твоей квартире?',
+    'Что спрятано в ящике с надписью «Открыть в пятницу»?',
+    'Расскажи, как ты сделал бы миллион просмотров без камеры.',
+    'Напиши последнее сообщение перед тем, как уехать в деревню.',
+    'Придумай самое нелепое название блюда и назови его состав.',
+    'Какую экскурсию ты проведёшь для гостей своего района?',
+    'Чем нужно занять руки, чтобы казаться очень важным?',
+    'Почему в твоём рюкзаке сегодня три кирпича?',
+    'Что будет, если дать твоей бабушке суперсилу?',
     'Опиши свой самый странный сон за последнее время.',
     'Как бы ты потратил миллион рублей за один час?',
     'Что ты делаешь, когда уверен, что тебя никто не видит?',
@@ -394,14 +413,37 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     'Назовите три причины, почему мы должны поднять вам зарплату.',
     'Что вы делаете, когда начальник смотрит на ваш монитор?',
     'Опишите ваш идеальный корпоратив.',
-    'Почему именно вы достойны этой вакансии?',
+    'Какую строчку в вашем резюме нам лучше не проверять?',
+    'О чём промолчит ваш бывший начальник, если мы ему позвоним?',
+    'У вас есть минута, чтобы продать нам этот стул. Начинайте.',
+    'Как понять, что у вас сегодня продуктивный день?',
+    'Зачем вы привели на собеседование свидетеля?',
+    'Что вас разбудит на совещании в восемь утра?',
+    'Что вы напишете на своей первой визитке?',
+    'Чему вы научите стажёра в его первый день?',
+    'Когда вы в последний раз проявили инициативу?',
+    'Представьте, что ваша зарплата зависит от одной фразы. Какой?',
+    'Что будет написано на табличке у вашего кабинета?',
+    'Какой слух о себе вы хотите подтвердить сразу?',
   ];
 
   // Phase 2A: 2 Hypothetical office questions per player
   const ICEBREAKERS_R2 = [
     'В офисе внезапно пропал весь кофе и печеньки. Твои действия?',
     'Босс случайно отправил в общий чат свой личный секрет. Что он написал?',
-    'Ты застрял в лифте с главным директором на два часа. Что ты скажешь?',
+    'Какие три вещи ты бы запретил на любом рабочем месте и почему?',
+    'Утром на твоём столе лежит огромный торт и записка. Что в ней?',
+    'Стул начал записывать всё, что ты говоришь. Что попадёт в отчёт?',
+    'Придумай гимн для сотрудников ночной смены.',
+    'Кто живёт в вашем принтере и чего он добивается?',
+    'Куда ты повезёшь коллег, если на всех есть только пятьсот рублей?',
+    'Тебе выдали ключ от тайной комнаты. Что там оказалось?',
+    'Переговорка стала машиной времени. Куда отправилась бухгалтерия?',
+    'На что ты обменяешь неделю без созвонов?',
+    'Как ты объяснишь своей бабушке, чем занимаешься весь день?',
+    'Придумай подпись под фотографией спящего начальника.',
+    'Весь отдел внезапно оказался в лесу. Кто возьмёт командование и почему?',
+    'Ты застрял в лифте с директором на два часа. Что ты скажешь?',
     'Коллега постоянно крадёт твою еду из офисного холодильника. Как отомстишь?',
     'Тебя попросили провести важную презентацию без подготовки. О чём ты будешь говорить?',
     'В офис залетел голубь и сел на кресло директора. Что произойдёт дальше?',
@@ -421,10 +463,25 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     'Во время созвона вы забыли выключить микрофон. Что услышала вся команда?',
     'У нас сломался Wi-Fi и встала вся работа. Как вы развлечёте отдел?',
     'Как вы объясните клиенту, почему проект задержали на полгода?',
+    'Вместо вас на работу вышел двойник. Как вычислить настоящего сотрудника?',
+    'Охрана просит объяснить содержимое вашей сумки. Что скажете?',
+    'Вам поручили придумать слоган для корпоративных носков. Ваш вариант?',
+    'Коллеги собрали деньги вам на подарок. На что хватило?',
+    'Вам дали право один раз написать всем сотрудникам. Что отправите?',
+    'В отчёте случайно осталось ваше личное напоминание. Что там?',
+    'Вас выбрали сотрудником месяца. За что именно?',
+    'Директор читает ваши мысли. Что он только что услышал?',
+    'Какой пункт появится в договоре после вчерашнего корпоратива?',
+    'Сегодня вы за главного. Каким будет первый приказ?',
   ];
 
   // Phase 3A: 1 Final personal question per player
   const ICEBREAKERS_R3 = [
+    'Чем ты займёшься, если все твои обязанности возьмёт на себя робот?',
+    'Напиши обещание самому себе перед большой премией.',
+    'Что ты умеешь делать с закрытыми глазами и почему?',
+    'Придумай тост на прощальной вечеринке в свою честь.',
+    'Какие мысли приходят в голову за минуту до отпуска?',
     'Напиши искреннюю исповедь уставшего офисного сотрудника, который мечтает о свободе.',
     'Если бы ты писал книгу о своей жизни, как бы звучала самая честная глава?',
     'Опиши секретный рецепт счастья, богатства и абсолютного спокойствия на работе.',
@@ -436,7 +493,9 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   const STATEMENT_PAIRS = [
     { a: 'Я хочу', b: 'Я могу' },
     { a: 'Я могу', b: 'Я не могу' },
-    { a: 'Я являюсь', b: 'Моя цель —' },
+    { a: 'До обеда я', b: 'После обеда я' },
+    { a: 'Я обещаю', b: 'Если вы пообещаете' },
+    { a: 'Моя суперсила —', b: 'Моя слабость —' },
     { a: 'На самом деле я', b: 'Но за зарплату я готов' },
     { a: 'Люди думают, что я', b: 'Но правда в том, что я' },
   ];
@@ -970,7 +1029,9 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   async function joinRoomP2P(code, name, alternate=false) {
     const cleanCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    const cleanName = (name || '').trim().slice(0, 18) || 'Игрок';
+    let cleanName=(name||'').trim().slice(0,18);
+    if(!cleanName)try{cleanName=JSON.parse(sessionStorage.getItem('sobes:'+cleanCode))?.name}catch{}
+    cleanName=cleanName||'Игрок';
     if (cleanCode.length !== 4) {
       SFX.error();
       showToast('Введите корректный код комнаты');
