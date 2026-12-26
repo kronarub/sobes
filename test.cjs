@@ -4,6 +4,7 @@ const script = html.split('<script>').pop().split('</script>')[0];
 function run(){
   render=showToast=()=>{};
   appState.timerSeconds=0;
+  appState.peerStatus='ready';
   appState.mode='host';
   for(let n=3;n<=10;n++){
     resetGameToLobby();
@@ -25,6 +26,16 @@ function run(){
       }
       checkLocked();
       const send=(conn,data)=>handleHostIncoming(conn,{round,...data});
+      function pausedSend(conn,msg){
+        freezeStage('manual');
+        assert.equal(buildPersonalizedPayload(conn.playerId).paused,true);
+        const snapshot=JSON.stringify(g);
+        send(conn,msg);
+        assert.equal(JSON.stringify(g),snapshot);
+        continueStage();
+        assert(!g.paused);
+      }
+      pausedSend(peers[0],{type:'SUBMIT_ICEBREAKER',slot:0,text:'мой кот купил себе завод'});
       for(const conn of peers){
         send(conn,{type:'SUBMIT_ICEBREAKER',slot:0,text:'один два три четыре !'});
         assert.equal(g.icebreakerAnswers[conn.playerId].length,0);
@@ -37,6 +48,7 @@ function run(){
         assert(!bank.some(w=>w.authorId===id));
         assert.equal(new Set(bank.map(w=>w.authorId)).size,Math.min(n-1,3));
         const part=i=>({wordIds:[bank[i].id],text:'fake'});
+        if(conn===peers[0])pausedSend(conn,round===3?{type:'SUBMIT_FINAL_RESPONSE',slot:0,partA:part(0),partB:part(1)}:{type:'SUBMIT_RESPONSE',slot:0,responseObj:part(0)});
         if(round===3)send(conn,{type:'SUBMIT_FINAL_RESPONSE',slot:0,partA:part(0),partB:part(1)});
         else for(let slot=0;slot<2;slot++)send(conn,{type:'SUBMIT_RESPONSE',slot,responseObj:part(slot)});
         assert.equal(g.responses[id].length,2);
@@ -52,6 +64,8 @@ function run(){
         checkLocked();
         assert([2,3].includes(m.contenders.length));
         assert(!m.tallied);
+        const voter=peers.find(c=>mayVote(m,c.playerId));
+        pausedSend(voter,{type:'CAST_VOTE',matchupId:m.id,targetPlayerId:m.contenders.find(c=>c.playerId!==voter.playerId).playerId});
         for(const conn of peers){
           const vote=targetPlayerId=>send(conn,{type:'CAST_VOTE',matchupId:m.id,targetPlayerId});
           vote(conn.playerId);
