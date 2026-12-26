@@ -12,14 +12,30 @@ const server=http.createServer((req,res)=>{
 });
 (async()=>{
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
-  const url='http://127.0.0.1:'+server.address().port+'/';
+  const url=process.env.RELAY_SITE || 'http://127.0.0.1:'+server.address().port+'/';
   const browser=await chromium.launch({channel:'chrome'});
   const host=await browser.newPage();
   const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
   const errors=[];
   for(const p of [host,phone]){
     p.setDefaultTimeout(23000);
-    p.on('pageerror',err=>{errors.push(err.message);console.log(err.stack)});
+    p.on('pageerror',err=>{errors.push(err.name);console.log(err.name)});
+    if(process.env.RELAY_SITE){
+      p.on('response',r=>{
+        if(new URL(r.url()).hostname.endsWith('.metered.live')) console.log('Metered response',r.status());
+      });
+      await p.addInitScript(()=>{
+        const RTC=window.RTCPeerConnection;
+        window.RTCPeerConnection=class extends RTC{
+          constructor(options={}){
+            const iceServers=(options.iceServers||[]).filter(s=>s.username && s.username!=='peerjs');
+            if(!iceServers.length) throw Error('Metered credentials unavailable');
+            super({...options,iceServers,iceTransportPolicy:'relay'});
+          }
+        };
+      });
+      continue;
+    }
     p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))});
   }
   try{
@@ -27,7 +43,7 @@ const server=http.createServer((req,res)=>{
       await host.route('**/peerjs.min.js',r=>r.abort());
       await phone.route('**/peerjs.min.js',r=>r.abort());
     }
-    await host.goto(url);
+    await host.goto(process.env.RELAY_SITE ? url+'?build='+process.env.GITHUB_SHA : url);
     await host.click('#btn-create-host');
     await host.waitForSelector('#qr-container img:visible, #qr-container canvas:visible');
     const link=await host.getAttribute('#btn-copy-link','data-url');
@@ -38,6 +54,10 @@ const server=http.createServer((req,res)=>{
     await host.click('#check-turn');
     await host.waitForFunction(()=>/выдал|не ответил/.test(document.querySelector('#turn-report')?.textContent||''));
     console.log('Relay check:',await host.innerText('#turn-report'));
+    if(process.env.RELAY_SITE){
+      assert((await host.innerText('body')).includes('Metered'));
+      assert((await host.innerText('#turn-report')).includes('выдал'));
+    }
     await phone.goto(link);
     await phone.fill('#input-join-name','Тест');
     await phone.tap('#btn-join-game');

@@ -29,7 +29,8 @@ jobs:
           const fs=require('node:fs');
           const url=process.env.TURN_ENDPOINT || '';
           if(url && !/^https:\/\/[a-zA-Z0-9.-]+(\/[a-zA-Z0-9._/-]*)?$/.test(url)) throw Error('Expected public HTTPS endpoint');
-          const app=process.env.METERED_APP||'',key=process.env.METERED_TURN_API_KEY||'';
+          const app=(process.env.METERED_APP||'').trim().toLowerCase().replace(/^https:\/\//,'').replace(/\.metered\.live\/?$/,''),key=(process.env.METERED_TURN_API_KEY||'').trim();
+          console.log('Metered app configured:', Boolean(app), 'TURN browser key configured:', Boolean(key));
           if(app && !/^[a-z0-9-]+$/.test(app))throw Error('Use only the Metered subdomain');
           if(key && (!/^[a-zA-Z0-9_.=+/-]+$/.test(key)||key.startsWith('sk_')))throw Error('Only a browser-safe TURN credential apiKey is allowed');
           fs.writeFileSync('public/index.html',fs.readFileSync('index.html','utf8').replace('__TURN_ENDPOINT__',url).replace('__METERED_APP__',app).replace('__METERED_TURN_API_KEY__',key));
@@ -55,3 +56,19 @@ jobs:
       - uses: actions/configure-pages@v5
       - id: deployment
         uses: actions/deploy-pages@v4
+
+  relay:
+    needs: deploy
+    if: vars.METERED_APP != '' && vars.METERED_TURN_API_KEY != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - name: Play a game through Metered only
+        run: node browser-test.cjs
+        env:
+          RELAY_SITE: https://kronarub.github.io/sobes/
