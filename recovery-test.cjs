@@ -67,7 +67,7 @@ async function closedTabs(browser,url){
     await p.goto(link);
     await p.fill('#input-join-name',player);
     await p.tap('#btn-join-game');
-    await roster(h,true);
+    await roster(h);
     await h.click('#btn-start-game:enabled');
     await p.fill('#ice-input','У меня есть целых пять слов');
     await p.tap('#btn-submit-ice');
