@@ -13,6 +13,17 @@ function run(){
     assert.equal(g.players.length,n);
     for(let round=1;round<=3;round++){
       startRound(round);
+      function checkLocked(){
+        for(const playerId of ['pl_unknown1',peers[0].playerId]){
+          let refused=false;
+          const stranger={peer:'other',send(msg){refused=msg.type==='REJECT'}};
+          handleHostIncoming(stranger,{type:'JOIN',playerId,name:'Test0',key:'z'.repeat(32)});
+          assert(refused&&!stranger.playerId);
+          assert.equal(g.players.length,n);
+          assert.equal(g.players[0].connId,peers[0].peer);
+        }
+      }
+      checkLocked();
       const send=(conn,data)=>handleHostIncoming(conn,{round,...data});
       for(const conn of peers){
         send(conn,{type:'SUBMIT_ICEBREAKER',slot:0,text:'один два три четыре !'});
@@ -20,7 +31,7 @@ function run(){
         for(let slot=0;slot<4-round;slot++)
           send(conn,{type:'SUBMIT_ICEBREAKER',slot,text:'мой кот купил себе завод'});
       }
-      assert.equal(g.phase,'response');
+      assert.equal(g.phase,'response');checkLocked();
       for(const conn of peers){
         const id=conn.playerId, bank=g.wordBanks[id];
         assert(!bank.some(w=>w.authorId===id));
@@ -38,6 +49,7 @@ function run(){
         if(round!==3)assert.deepEqual(matches.map(m=>m.prompt).sort(),[...g.interviewPrompts[id]].sort());
       }
       for(const m of g.matchups){
+        checkLocked();
         assert([2,3].includes(m.contenders.length));
         assert(!m.tallied);
         for(const conn of peers){
@@ -50,6 +62,7 @@ function run(){
         assert.equal(Object.keys(m.votes).length,n===m.contenders.length?n:n-m.contenders.length);
         nextMatchupOrResults();
       }
+      checkLocked();
       assert.equal(g.phase,round===3?'final_results':'round_results');
     }
     console.log(n+' players passed');

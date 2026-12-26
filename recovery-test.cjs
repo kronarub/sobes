@@ -42,6 +42,66 @@ async function scores(page) {
   return rows;
 }
 
+async function closedTabs(browser,url){
+  const screen=await browser.newContext();
+  const mobile=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
+  const stranger=await browser.newContext();
+  for(const ctx of [screen,mobile,stranger])ctx.setDefaultTimeout(45000);
+  try{
+    let h=await screen.newPage(),p=await mobile.newPage();
+    await h.goto(url);
+    await h.click('#btn-create-host');
+    await h.waitForSelector('#btn-copy-link:enabled');
+    const link=await h.getAttribute('#btn-copy-link','data-url');
+    await h.click('[data-timer="0"]');
+    for(let i=0;i<2;i++)await h.click('#btn-add-bot');
+    await p.goto(link);
+    await p.fill('#input-join-name',player);
+    await p.tap('#btn-join-game');
+    await roster(h);
+    await h.click('#btn-start-game:enabled');
+    await p.fill('#ice-input','У меня есть целых пять слов');
+    await p.tap('#btn-submit-ice');
+    await p.getByText('Разминка 2/3',{exact:false}).first().waitFor();
+    await p.fill('#ice-input',draft);
+    const prompt=await p.innerText('.ph-ice h2');
+    await p.close();
+    for(const name of ['Новичок',player]){
+      const other=await stranger.newPage();
+      await other.goto(link);
+      await other.fill('#input-join-name',name);
+      await other.click('#btn-join-game');
+      await other.locator('.err').filter({hasText:'Игра уже идёт'}).waitFor();
+      assert.equal(await other.locator('#ice-input').count(),0);
+      assert.equal(await h.locator('.roster .person').count(),3);
+      await other.close();
+    }
+    console.log('Late entry denied, including the disconnected player’s exact name');
+    p=await mobile.newPage();
+    await p.goto(link);
+    await p.waitForSelector('#ice-input');
+    assert.equal(await p.inputValue('#ice-input'),draft);
+    assert.equal(await p.innerText('.ph-ice h2'),prompt);
+    await roster(h);
+    console.log('QR reopened after closing player tab with draft and slot intact');
+    await p.close();
+    await h.close();
+    h=await screen.newPage();
+    await h.goto(url);
+    await h.click('[data-resume]');
+    p=await mobile.newPage();
+    await p.goto(url);
+    await p.tap('[data-resume]');
+    await p.waitForSelector('#ice-input');
+    await roster(h);
+    assert.equal(await p.inputValue('#ice-input'),draft);
+    assert.equal(await p.innerText('.ph-ice h2'),prompt);
+    await p.tap('#btn-submit-ice');
+    await p.getByText('Разминка 3/3',{exact:false}).first().waitFor();
+    console.log('Both tabs closed and reopened from home, same roster, next submission accepted');
+  }finally{await Promise.all([screen.close(),mobile.close(),stranger.close()])}
+}
+
 async function run(host,phone,url) {
   await host.goto(url);
   await host.click('#btn-create-host');
@@ -166,6 +226,7 @@ async function run(host,phone,url) {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const browser=await chromium.launch({channel:'chrome'});
   try{
+    await closedTabs(browser,process.env.LIVE_SITE || 'http://127.0.0.1:'+server.address().port+'/');
     const host=await browser.newPage();
     const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
     const errors=[];

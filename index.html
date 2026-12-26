@@ -271,7 +271,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     #turn-report{font-size:13px}
     .net-bar{text-align:center;background:#ffdd82;padding:8px;margin-bottom:12px;border:2px solid;border-radius:12px;font-weight:700}
     .net-bar button{margin-left:10px;text-decoration:underline}
-  </style>
+  .resume-row{display:flex;gap:10px;max-width:640px;margin:12px auto}
+.resume-row .go{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere;font-size:clamp(15px,3vw,20px)}
+.resume-row [data-forget]{min-width:46px;font-size:24px}
+</style>
 </head>
 <body>
   <div id="toast-root"></div>
@@ -739,7 +742,37 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   const turnEndpoint='__TURN_ENDPOINT__';
   const hasBroker=turnEndpoint.startsWith('https://');
   let generation=0, invitation='', networkLabel='';
-  // Only this tab owns its session. Never save a TURN password or an RTC object.
+  // Session copy handles refresh. A room-specific durable copy survives tab closure.
+  const resumePrefix='sobes:resume:v1:';
+  const owner=crypto.randomUUID();
+  let activeKey='', rejected=false;
+  const fresh=r=>r && Number.isFinite(r.savedAt) && Date.now()-r.savedAt<=6*3600000 && /^[A-Z0-9]{4}$/.test(r.room);
+  function savedRoom(key){
+    try{
+      const r=JSON.parse(localStorage.getItem(key));
+      if(fresh(r)&&key===resumePrefix+r.mode+':'+r.room &&
+        (r.mode==='host'?Array.isArray(r.game?.players):r.mode==='client'&&r.acknowledged&&typeof r.identity?.name==='string'&&r.identity.key?.length===32))return r;
+      if(r&&key.startsWith(resumePrefix))localStorage.removeItem(key);
+    }catch{}
+  }
+  function saves(){
+    try{return Object.keys(localStorage).filter(k=>k.startsWith(resumePrefix)).map(savedRoom).filter(Boolean).sort((a,b)=>b.savedAt-a.savedAt)}
+    catch{return []}
+  }
+  function retireTab(){
+    leaving=true;
+    clearTimeout(retryTimer);clearInterval(timerInterval);clearTimeout(botActionTimeout);
+    destroyPeer();
+    try{sessionStorage.removeItem(snapshotKey)}catch{}
+    location.replace(location.pathname);
+  }
+  function resumeButtons(){
+    return saves().map(r=>{
+      const key=resumePrefix+r.mode+':'+r.room;
+      const label=r.mode==='client'?escapeHtml(r.identity.name):r.demo?'С ботами':'Ведущий';
+      return `<div class="resume-row"><button class="win-btn go" data-resume="${key}">Вернуться · ${r.room} · ${label}</button><button class="win-btn" data-forget="${key}" aria-label="Удалить сохранение ${r.room}">×</button></div>`;
+    }).join('');
+  }
   const snapshotKey='sobes:session:v3';
   let leaving=false, storageWarning=false, retryTimer=0, retries=0, lastContact=0;
   let usingBackup=false, reconnecting=false, resumeDraft=null, hostAttempts=0;
@@ -748,11 +781,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     return p && [p.gameId,p.round,p.phase,p.myIceAnswersCount,p.myResponsesCount,p.currentMatchup?.id].join('|');
   }
   function saveTab(){
-    if(leaving||appState.mode==='landing')return;
+    if(leaving||rejected||appState.mode==='landing')return;
     try{
-      if(typeof sessionStorage==='undefined')return;
+      if(typeof window==='undefined'||!window.location)return;
       const a=appState;
-      const common={savedAt:Date.now(),mode:a.mode,room:a.roomCode,muted:isMuted,backup:backupMode||usingBackup};
+      const common={owner,savedAt:Date.now(),mode:a.mode,room:a.roomCode,muted:isMuted,backup:backupMode||usingBackup};
       let record;
       if(a.mode==='host'){
         record={...common,game:a.game,seconds:a.timerSeconds,demo:a.isLocalDemo,id:a.myPlayerId,
@@ -762,12 +795,27 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
         record={...common,identity:a.identity,queued,
           draft:resumeDraft||{step:stepOf(a._clientMeta),ui:a.ui},acknowledged:!!a._clientMeta||reconnecting};
       }
-      sessionStorage.setItem(snapshotKey,JSON.stringify(record));
+      const key=resumePrefix+record.mode+':'+record.room;
+      const durable=record.mode==='host'||record.acknowledged;
+      let persisted=false;
+      if(durable)try{
+        if(activeKey===key&&JSON.parse(localStorage.getItem(key))?.owner!==owner)return retireTab();
+        if(activeKey&&activeKey!==key)localStorage.removeItem(activeKey);
+        localStorage.setItem(key,JSON.stringify(record));
+        activeKey=key;persisted=true;
+      }catch{
+        if(!storageWarning){storageWarning=true;showToast('Не закрывай вкладку. Браузер не сохранил партию на устройстве.',8000)}
+      }
+      try{sessionStorage.setItem(snapshotKey,JSON.stringify({...record,persisted}))}catch{if(!persisted)throw Error()}
     }catch{
       if(!storageWarning){storageWarning=true;showToast('Браузер не сохраняет партию. Не обновляй эту вкладку.',8000)}
     }
   }
-  function forgetTab(){
+  function forgetTab(erase=true){
+    if(erase&&activeKey)try{
+      if(savedRoom(activeKey)?.owner===owner)localStorage.removeItem(activeKey);
+    }catch{}
+    activeKey='';rejected=false;
     clearTimeout(retryTimer);retryTimer=0;
     queued=null;resumeDraft=null;retries=hostAttempts=0;
     reconnecting=usingBackup=false;
@@ -785,12 +833,15 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     else if(g.phase==='response')scheduleBotResponses();
     else scheduleBotVotes(true);
   }
-  function restoreTab(){
-    let r;
-    try{r=JSON.parse(sessionStorage.getItem(snapshotKey))}catch{return false}
-    if(!r||!Number.isFinite(r.savedAt)||Date.now()-r.savedAt>6*3600000||!/^[A-Z0-9]{4}$/.test(r.room))return false;
+  function restoreTab(r){
     const requested=new URLSearchParams(location.search).get('room')?.toUpperCase();
-    if(requested && (r.room!==requested||r.mode!=='client'))return false;
+    if(!r){
+      try{r=JSON.parse(sessionStorage.getItem(snapshotKey))}catch{}
+      if(r?.persisted)r=savedRoom(resumePrefix+r.mode+':'+r.room);
+      if(requested)r=savedRoom(resumePrefix+'client:'+requested)||r;
+    }
+    if(!fresh(r)||requested&&(r.room!==requested||r.mode!=='client'))return false;
+    rejected=false;
     isMuted=!!r.muted;
     if(r.mode==='host'&&Array.isArray(r.game?.players)&&r.game.players.every(p=>p&&typeof p.id==='string')&&
        [1,2,3].includes(r.game.round)&&['lobby','icebreaker','response','voting','round_results','final_results'].includes(r.game.phase)){
@@ -833,7 +884,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     render();
   }
   function retryClient(){
-    clearTimeout(retryTimer);retryTimer=0;
+    rejected=false;clearTimeout(retryTimer);retryTimer=0;
     if(leaving||appState.mode!=='client')return;
     if(navigator.onLine===false){
       retryTimer=setTimeout(retryClient,3000);return;
@@ -1179,6 +1230,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   async function joinRoomP2P(code, name, alternate=false, resume=false) {
     const cleanCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    if(!resume){
+      const saved=savedRoom(resumePrefix+'client:'+cleanCode);
+      if(saved&&restoreTab(saved))return;
+    }
     let cleanName=(name||'').trim().slice(0,18);
     if(!cleanName)try{cleanName=JSON.parse(sessionStorage.getItem('sobes:'+cleanCode))?.name}catch{}
     cleanName=cleanName||'Игрок';
@@ -1333,14 +1388,19 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
     const reject = reason => conn?.send({type:'REJECT',reason});
     if (data.type === 'JOIN') {
-      if(!conn || conn.playerId || !/^pl_[a-z0-9]{7,16}$/.test(data.playerId) ||
+      if(!conn || conn.playerId || typeof data.playerId!=='string' || !/^pl_[a-z0-9]{7,16}$/.test(data.playerId) ||
          typeof data.name!=='string' || typeof data.key!=='string' || data.key.length!==32) return;
       const existing = g.players.find(p => p.id === data.playerId);
       if (existing) {
         if(existing.key!==data.key) return reject('Место уже занято');
+        const old=clientConns[existing.connId];
         existing.connId = conn.peer;
+        if(old&&old!==conn){
+          old.playerId=null;
+          try{old.send({type:'REJECT',reason:'Игра открыта в другой вкладке.'})}catch{}
+        }
       } else {
-        if(g.phase!=='lobby') return reject('Игра уже идёт. Дождись следующей партии.');
+        if(g.phase!=='lobby') return reject('Игра уже идёт. Новые игроки не могут войти. Если ты уже играл, открой игру в прежнем браузере.');
         if(g.players.length>=10) return reject('В комнате уже 10 игроков.');
         const usedColors = new Set(g.players.map(p => p.colorIdx));
         let colorIdx = g.players.length % AVATAR_COLORS.length;
@@ -1416,7 +1476,8 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       render();showToast('Ведущий закрыл комнату.');return;
     }
     if(msg?.type==='REJECT'){
-      reconnecting=false;destroyPeer();
+      reconnecting=false;rejected=true;destroyPeer();
+      try{sessionStorage.removeItem(snapshotKey)}catch{}
       appState.peerStatus='error';appState.peerError=msg.reason;render();return;
     }
     if(msg?.type==='CLOCK'){updateTimer(msg.seconds);return;}
@@ -2103,7 +2164,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       <input id="input-join-code" type="hidden" value="${code}">
       ${name}<button class="win-btn go" id="btn-join-game">Войти в игру ${icon('arrow')}</button>
       <a href="${escapeHtml(location.pathname)}">Другая комната</a></div></section>`;
-    return `<section class="hero">
+    return `${resumeButtons()}<section class="hero">
       <div class="intro"><span class="tag tilted">3–10 игроков · 3 раунда</span>
       <h1>СОБЕС<span>!</span></h1>
       <p>Собери смешной ответ из чужих слов. <br>Убеди друзей взять тебя на работу.</p></div>
@@ -2440,7 +2501,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       SFX.click();
       destroyPeer();clearInterval(timerInterval);clearTimeout(botActionTimeout);
       if(location.search||location.hash)history.replaceState(null,'',location.pathname);
-      forgetTab();appState.mode='landing';render();
+      forgetTab(appState.mode==='host');appState.mode='landing';render();
     }
     const btnHome = q('btn-home-nav');
     if (btnHome) btnHome.onclick = () => {
@@ -2455,6 +2516,15 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       btnMute.innerHTML=soundIcon();
     };
 
+    document.querySelectorAll('[data-resume]').forEach(btn=>btn.onclick=()=>{
+      const saved=savedRoom(btn.dataset.resume);
+      if(!saved||!restoreTab(saved)){render();showToast('Сохранение больше недоступно')}
+    });
+    document.querySelectorAll('[data-forget]').forEach(btn=>btn.onclick=()=>{
+      if(!confirm('Удалить сохранение? Вернуться к этой партии с устройства будет нельзя.'))return;
+      try{localStorage.removeItem(btn.dataset.forget)}catch{}
+      render();
+    });
     // Landing
     const btnHost = q('btn-create-host');
     if (btnHost) btnHost.onclick = () => { SFX.click(); startHostP2P(); };
@@ -2700,6 +2770,9 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   // Initial render
   window.addEventListener('DOMContentLoaded', () => {
+    window.addEventListener('storage',e=>{
+      if(!leaving&&activeKey&&e.key===activeKey&&savedRoom(activeKey)?.owner!==owner)retireTab();
+    });
     window.addEventListener('pagehide',()=>{
       saveTab();leaving=true;
       clearTimeout(retryTimer);clearTimeout(botActionTimeout);clearInterval(timerInterval);destroyPeer();
