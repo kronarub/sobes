@@ -63,7 +63,13 @@ async function closedTabs(browser,url){
     await h.click('#btn-create-host');
     await h.waitForSelector('#btn-copy-link:enabled');
     const link=await h.getAttribute('#btn-copy-link','data-url');
+    await h.evaluate(()=>{
+      const button=document.querySelector('#check-turn');
+      for(let i=0;i<20;i++)button.click();
+    });
     await h.click('[data-timer="120"]');
+    assert(await h.isDisabled('#check-turn'));
+    assert.equal(await h.getAttribute('#check-turn','aria-busy'),'true');
     for(let i=0;i<2;i++)await h.click('#btn-add-bot');
     await p.goto(link);
     // Drop decoded snapshots only. Keep the actual data channel, PING and PONG alive.
@@ -73,6 +79,12 @@ async function closedTabs(browser,url){
       Peer.prototype.connect=function(...args){
         probe.joins++;
         const channel=connect.apply(this,args);
+        probe.sent=[];
+        const send=channel.send;
+        channel.send=function(msg,...args){
+          if(msg.type==='SUBMIT_ICEBREAKER')probe.sent.push(Date.now());
+          return send.call(this,msg,...args);
+        };
         const on=channel.on;
         channel.on=function(event,callback,...rest){
           if(event!=='data')return on.call(this,event,callback,...rest);
@@ -93,9 +105,23 @@ async function closedTabs(browser,url){
     await roster(h);
     await h.click('#btn-start-game:enabled');
     await p.fill('#ice-input','У меня есть целых пять слов');
-    await p.tap('#btn-submit-ice');
+    await p.evaluate(()=>{
+      window.syncProbe.block=true;
+      const button=document.querySelector('#btn-submit-ice');
+      for(let i=0;i<20;i++)button.click();
+    });
+    assert(await p.isDisabled('#btn-submit-ice'));
+    assert(await p.locator('#ice-input').evaluate(t=>t.readOnly));
+    await p.waitForTimeout(4250);
+    assert.equal(await p.evaluate(()=>window.syncProbe.sent.length),1);
+    assert(await p.isDisabled('#btn-submit-ice'));
+    await p.waitForFunction(()=>window.syncProbe.sent.length>=2);
+    assert(await p.evaluate(()=>window.syncProbe.sent[1]-window.syncProbe.sent[0]>=5000));
+    await p.evaluate(()=>{window.syncProbe.block=false;window.syncProbe.dropped=0});
+    console.log('20 taps sent one answer, blocked for 5s or more, TURN lock survived lobby redraw');
     await p.getByText('Разминка 2/3',{exact:false}).first().waitFor();
     await p.fill('#ice-input',draft);
+    assert(await p.isEnabled('#btn-submit-ice'));
     await p.evaluate(()=>{window.syncProbe.block=true});
     await h.click('#btn-pause');
     await p.waitForFunction(()=>window.syncProbe.dropped>0);

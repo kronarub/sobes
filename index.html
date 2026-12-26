@@ -302,6 +302,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 #log-text{width:100%;height:28dvh;background:var(--ink);color:var(--paper);font:12px/1.5 monospace;border-radius:12px;padding:12px;resize:vertical;white-space:pre}
 .log-tools{display:flex;flex-wrap:wrap;justify-content:space-between;font-size:14px;gap:8px;margin:6px 0}
 #log-dialog .go,#log-dialog form button{width:100%;margin-top:8px}
+button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
 </style>
 </head>
 <body>
@@ -823,7 +824,55 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   const snapshotKey='sobes:session:v3';
   let leaving=false, storageWarning=false, retryTimer=0, retries=0, lastContact=0;
   let usingBackup=false, reconnecting=false, resumeDraft=null, hostAttempts=0;
-  let queued=null, queuedSent=0;
+  const replyWait=5000;
+  let queued=null, queuedSent=0,connectionUntil=0,probeUntil=0,probeBusy=false,probeMessage='',buttonTick;
+  function waitForConnection(){
+    connectionUntil=Date.now()+replyWait;
+    updatePendingButtons();
+  }
+  function updatePendingButtons(){
+    clearTimeout(buttonTick);
+    const now=Date.now();
+    let ticking=false;
+    function hold(btn,until,busy,label){
+      if(!btn)return;
+      const seconds=Math.max(0,Math.ceil((until-now)/1000));
+      if(seconds||busy){
+        if(!btn.dataset.idleLabel)btn.dataset.idleLabel=btn.textContent;
+        btn.disabled=true;
+        btn.setAttribute('aria-busy','true');
+        btn.textContent=label+(seconds?' · '+seconds+' с':'…');
+        if(seconds)ticking=true;
+      }else if(btn.dataset.idleLabel){
+        btn.textContent=btn.dataset.idleLabel;
+        delete btn.dataset.idleLabel;
+        btn.removeAttribute('aria-busy');
+        btn.disabled=false;
+      }
+    }
+    for(const id of ['retry','try-backup','restart-host','alternate']){
+      hold(document.getElementById(id),connectionUntil,false,'Подождите');
+    }
+    hold(document.getElementById('check-turn'),probeUntil,probeBusy,probeBusy?'Проверяем':'Повтор через');
+    const report=document.getElementById('turn-report');
+    if(report)report.textContent=probeMessage;
+    if(queued&&appState.mode==='client'&&appState.peerStatus==='ready'&&stepOf(appState._clientMeta)===queued.step){
+      const input=document.getElementById('ice-input');
+      if(input)input.readOnly=true;
+      document.querySelectorAll('.ph-compose button').forEach(btn=>btn.disabled=true);
+      for(const btn of document.querySelectorAll('#btn-submit-ice,#btn-submit-resp,[data-vote-target]')){
+        const chosen=!btn.dataset.voteTarget||btn.dataset.voteTarget===queued.msg.targetPlayerId;
+        if(chosen)hold(btn,queuedSent+replyWait,true,'Ждём ведущего');
+        else btn.disabled=true;
+      }
+    }
+    if(ticking)buttonTick=setTimeout(updatePendingButtons,200);
+  }
+  function connectOnce(action){
+    if(Date.now()<connectionUntil)return;
+    waitForConnection();
+    action();
+  }
   function stepOf(p){
     return p && [p.gameId,p.round,p.phase,p.myIceAnswersCount,p.myResponsesCount,p.currentMatchup?.id].join('|');
   }
@@ -931,7 +980,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     }
     if(r.mode==='client'&&r.identity?.id&&typeof r.identity.name==='string'){
       resumeDraft=r.draft;
-      queued=r.queued;
+      queued=r.queued;queuedSent=queued?.sentAt||0;
       reconnecting=r.acknowledged;
       appState.identity=r.identity;
       appState.roomCode=r.room;
@@ -982,11 +1031,13 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(queued.step!==stepOf(p)||p.currentMatchup?.tallied||p.currentMatchup?.votes[appState.myPlayerId]){
       queued=null;return;
     }
-    if(Date.now()-queuedSent>1200)resendQueued();
+    resendQueued();
   }
   function resendQueued(){
     if(appState.game.paused||!queued||!hostConn?.open)return;
-    queuedSent=Date.now();
+    if(Date.now()-queuedSent<replyWait)return;
+    queuedSent=queued.sentAt=Date.now();
+    updatePendingButtons();saveTab();
     try{hostConn.send(queued.msg)}catch{reconnectClient('Нет подтверждения от ведущего.')}
   }
   // Acknowledge only a snapshot that made it through rendering. A clock tick
@@ -1043,7 +1094,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       }
     }
     try{reportRevision('PING')}catch{return reconnectClient('Связь прервалась.')}
-    if(queued&&Date.now()-queuedSent>3000)resendQueued();
+    if(queued)resendQueued();
   }
   function syncAfterSleep(){
     if(appState.mode==='client'){
@@ -1479,7 +1530,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   function destroyPeer() {
     dropBackup();
     backupMode=false;
-    generation++;probeStarted=0;
+    generation++;probeStarted=0;probeMessage='';
     const old=peer;
     Object.keys(clientConns).forEach(k => delete clientConns[k]);
     peer=null;
@@ -1492,6 +1543,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(!retry){forgetTab();invitation=''}
     appState.mode='host';
     beginAttempt(retry?'host.restore':'host.start');
+    waitForConnection();
     function lostSignal(){
       if(usingBackup||appState.game.phase==='lobby')return startBackup();
       if(leaving||appState.mode!=='host'||appState.peerStatus==='error')return;
@@ -1533,7 +1585,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       peer.on('open', () => {
         if(current!==generation||backupMode)return;
         appState.peerStatus = 'ready';
-        hostAttempts=0;
+        connectionUntil=0;hostAttempts=0;
         listenForPlayers().catch(()=>{});
         showToast(`Комната ${appState.roomCode} готова для P2P!`);
         render();
@@ -1638,6 +1690,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     destroyPeer();
     appState.mode = 'client';
     beginAttempt(resume?'client.retry':'client.join');
+    waitForConnection();
     appState.isLocalDemo = false;
     appState.roomCode = cleanCode;
     appState.myName = cleanName;
@@ -1722,7 +1775,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       if(queued){showToast('Ждём подтверждения от ведущего');return}
       msg.gameId=appState._clientMeta?.gameId;
       queued={step:stepOf(appState._clientMeta),msg};
-      queuedSent=Date.now();saveTab();
+      queuedSent=queued.sentAt=Date.now();updatePendingButtons();saveTab();
     }
     if(hostConn?.open)try{hostConn.send(msg);return}catch{}
     reconnectClient('Не удалось отправить ответ.');
@@ -1904,7 +1957,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       record(routeName(hostConn.peer)+'.switched',Date.now()-discovery.switching);
       discovery.switching=0;
     }
-    appState.peerStatus='ready';
+    appState.peerStatus='ready';connectionUntil=0;
     if(!appState._clientMeta)record(routeName(hostConn?.peer)+'.ready',Date.now()-attemptStart);
     if(!appState._clientMeta)try{sessionStorage.setItem('sobes:'+appState.roomCode,JSON.stringify(appState.identity))}catch{}
     const p = msg.payload;
@@ -2562,6 +2615,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       root.prepend(bar);
     }
     bindHandlers();
+    updatePendingButtons();
     const wordBank=document.getElementById('word-bank');
     if(wordBank)wordBank.scrollTop=previousScroll;
 
@@ -3006,7 +3060,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     });
     // Landing
     const btnHost = q('btn-create-host');
-    if (btnHost) btnHost.onclick = () => { SFX.click(); startHostP2P(); };
+    if (btnHost) btnHost.onclick = () => { if(!btnHost.isConnected||btnHost.disabled)return;btnHost.disabled=true;SFX.click(); startHostP2P(); };
 
     const btnDemo = q('btn-start-demo');
     if (btnDemo) btnDemo.onclick = () => { SFX.click(); startLocalDemo(); };
@@ -3023,6 +3077,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     if(inName)inName.onkeydown=e=>{if(e.key==='Enter')q('btn-join-game').click()};
     const btnJoin = q('btn-join-game');
     if (btnJoin) btnJoin.onclick = () => {
+      if(!btnJoin.isConnected||btnJoin.disabled)return;
       SFX.click();
       const c = (q('input-join-code')?.value || '').trim();
       const n = (q('input-join-name')?.value || '').trim();
@@ -3031,21 +3086,28 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
     // Lobby
     if(q('send-log'))q('send-log').onclick=shareReport;
-    if(q('retry'))q('retry').onclick=()=>{retries=0;retryClient()};
-    if(q('try-backup'))q('try-backup').onclick=()=>{usingBackup=true;retryClient()};
+    if(q('retry'))q('retry').onclick=()=>connectOnce(()=>{retries=0;retryClient()});
+    if(q('try-backup'))q('try-backup').onclick=()=>connectOnce(()=>{usingBackup=true;retryClient()});
     const btnBack = q('btn-back-menu');
     if(btnBack)btnBack.onclick=quit;
 
-    if(q('alternate'))q('alternate').onclick=()=>startBackup();
-    if(q('restart-host'))q('restart-host').onclick=()=>startHostP2P(true);
-    if(q('check-turn'))q('check-turn').onclick=async e=>{
-      const button=e.currentTarget,report=q('turn-report');
-      button.disabled=true;
-      report.textContent='Проверяем выдачу адреса TURN…';
-      const ok=await probeRelay(lastConfig||{iceServers:publicIce()});
-      record(ok?'turn.probe-ok':'turn.probe-failed');
-      report.textContent=ok?'TURN выдал адрес этому устройству. Соединение с другим устройством проверяется при входе.': 'За 10 секунд TURN не ответил. Прямая связь всё ещё возможна. Попробуйте одну сеть Wi-Fi.';
-      button.disabled=false;
+    if(q('alternate'))q('alternate').onclick=()=>connectOnce(()=>startBackup());
+    if(q('restart-host'))q('restart-host').onclick=()=>connectOnce(()=>startHostP2P(true));
+    if(q('check-turn'))q('check-turn').onclick=async()=>{
+      if(probeBusy||Date.now()<probeUntil)return;
+      const epoch=generation;
+      probeBusy=true;probeUntil=Date.now()+replyWait;
+      probeMessage='Проверяем выдачу адреса TURN…';
+      updatePendingButtons();
+      try{
+        const ok=await probeRelay(lastConfig||{iceServers:publicIce()});
+        record(ok?'turn.probe-ok':'turn.probe-failed');
+        if(epoch===generation)probeMessage=ok?'TURN выдал адрес этому устройству. Соединение с другим устройством проверяется при входе.':'За 10 секунд TURN не ответил. Прямая связь всё ещё возможна. Попробуйте одну сеть Wi-Fi.';
+      }finally{
+        probeBusy=false;
+        if(epoch!==generation)probeMessage='';
+        updatePendingButtons();
+      }
     };
     const btnCopy = q('btn-copy-link');
     if (btnCopy) btnCopy.onclick = () => { SFX.click(); copyText(btnCopy.dataset.url || window.location.href); };
@@ -3101,12 +3163,13 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           document.querySelectorAll('.ph-bars i').forEach((el,i)=>el.classList.toggle('ph-filled',i<wc));
         }
         const sub = q('btn-submit-ice');
-        if (sub) sub.disabled = wc < ROUND_CONFIG[appState.game.round].minWords;
+        if (sub) sub.disabled = !!queued || wc < ROUND_CONFIG[appState.game.round].minWords;
       };
     }
 
     const btnSubIce = q('btn-submit-ice');
     if (btnSubIce) btnSubIce.onclick = () => {
+      if(queued||btnSubIce.disabled||!btnSubIce.isConnected)return;
       const text = appState.ui.iceDraft.trim();
       if (countWords(text) < ROUND_CONFIG[appState.game.round].minWords) {
         SFX.error();
@@ -3188,6 +3251,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
     const btnSubResp = q('btn-submit-resp');
     if (btnSubResp) btnSubResp.onclick = () => {
+      if(queued||btnSubResp.disabled||!btnSubResp.isConnected)return;
       const bank = getMyBank();
       const byId = {};
       bank.forEach(w => { byId[w.id] = w; });
@@ -3221,6 +3285,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     // Voting
     document.querySelectorAll('[data-vote-target]').forEach(el => {
       el.onclick = () => {
+        if(queued||el.disabled||!el.isConnected)return;
         const targetPlayerId = el.dataset.voteTarget;
         const matchupId = el.dataset.matchupId;
         if(appState.isLocalDemo)appState.ui.hasVotedMatchupId=matchupId;
