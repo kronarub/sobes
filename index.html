@@ -1,0 +1,2621 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>СОБЕС! • Игра для компании</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&family=JetBrains+Mono:wght@500;700&display=swap');
+
+    :root {
+      --desk-teal: #008080;
+      --desk-teal-dark: #006666;
+      --win-face: #d4d0c8;
+      --win-light: #ffffff;
+      --win-shadow: #808080;
+      --win-dark: #404040;
+      --win-blue: #0a246a;
+      --win-blue-grad: #a6caf0;
+      --accent-yellow: #ffd93d;
+      --accent-mint: #2ecc71;
+      --accent-coral: #ff6b6b;
+      --accent-purple: #9b59b6;
+      --accent-blue: #3b82f6;
+      --ink: #111827;
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: var(--desk-teal);
+      background-image:
+        radial-gradient(circle at 20% 20%, rgba(255,255,255,0.08) 0%, transparent 40%),
+        repeating-linear-gradient(
+          0deg,
+          rgba(0,0,0,0.04) 0px,
+          rgba(0,0,0,0.04) 2px,
+          transparent 2px,
+          transparent 4px
+        );
+      color: var(--ink);
+    }
+
+    .mono { font-family: 'JetBrains Mono', monospace; }
+
+    /* Classic Win95 / retro corporate bevels */
+    .win-window {
+      background: var(--win-face);
+      border-top: 2px solid var(--win-light);
+      border-left: 2px solid var(--win-light);
+      border-right: 2px solid var(--win-dark);
+      border-bottom: 2px solid var(--win-dark);
+      box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.35);
+    }
+
+    .win-titlebar {
+      background: linear-gradient(90deg, var(--win-blue) 0%, #3a6ea5 65%, #5b8ec4 100%);
+      color: #ffffff;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+      padding: 6px 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      user-select: none;
+    }
+
+    .win-inset {
+      background: #ffffff;
+      border-top: 2px solid var(--win-shadow);
+      border-left: 2px solid var(--win-shadow);
+      border-right: 2px solid var(--win-light);
+      border-bottom: 2px solid var(--win-light);
+      box-shadow: inset 1px 1px 0 var(--win-dark);
+    }
+
+    .win-btn {
+      background: var(--win-face);
+      border-top: 2px solid var(--win-light);
+      border-left: 2px solid var(--win-light);
+      border-right: 2px solid var(--win-dark);
+      border-bottom: 2px solid var(--win-dark);
+      box-shadow: inset -1px -1px 0 var(--win-shadow);
+      color: var(--ink);
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.05s ease, filter 0.1s ease;
+    }
+    .win-btn:hover:not(:disabled) { filter: brightness(1.04); }
+    .win-btn:active:not(:disabled) {
+      border-top: 2px solid var(--win-dark);
+      border-left: 2px solid var(--win-dark);
+      border-right: 2px solid var(--win-light);
+      border-bottom: 2px solid var(--win-light);
+      box-shadow: inset 1px 1px 0 var(--win-shadow);
+      transform: translateY(1px);
+    }
+    .win-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .win-btn-primary {
+      background: #ffd93d;
+      border-top: 2px solid #fff3a1;
+      border-left: 2px solid #fff3a1;
+      border-right: 2px solid #7f6000;
+      border-bottom: 2px solid #7f6000;
+      color: #1a1a1a;
+    }
+    .win-btn-green {
+      background: #34d399;
+      border-top: 2px solid #a7f3d0;
+      border-left: 2px solid #a7f3d0;
+      border-right: 2px solid #065f46;
+      border-bottom: 2px solid #065f46;
+      color: #062b1f;
+    }
+    .win-btn-blue {
+      background: #60a5fa;
+      border-top: 2px solid #bfdbfe;
+      border-left: 2px solid #bfdbfe;
+      border-right: 2px solid #1e3a8a;
+      border-bottom: 2px solid #1e3a8a;
+      color: #0c1f4a;
+    }
+    .win-btn-danger {
+      background: #f87171;
+      border-top: 2px solid #fecaca;
+      border-left: 2px solid #fecaca;
+      border-right: 2px solid #7f1d1d;
+      border-bottom: 2px solid #7f1d1d;
+      color: #3f0909;
+    }
+
+    /* Word chips */
+    .word-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 6px 11px;
+      border-radius: 6px;
+      font-weight: 700;
+      font-size: 0.95rem;
+      line-height: 1.1;
+      cursor: pointer;
+      user-select: none;
+      border: 2px solid rgba(0,0,0,0.22);
+      box-shadow: 0 2px 0 rgba(0,0,0,0.22);
+      transition: transform 0.08s ease, box-shadow 0.08s ease, opacity 0.15s ease;
+    }
+    .word-chip:hover { transform: translateY(-1px); }
+    .word-chip:active { transform: translateY(1px); box-shadow: 0 0 0 rgba(0,0,0,0.22); }
+    .word-chip.used { opacity: 0.28; pointer-events: none; }
+    .word-chip.selected-in-tray {
+      outline: 3px solid #111827;
+      outline-offset: 1px;
+      transform: scale(1.04);
+    }
+
+    .rainbow-glow {
+      animation: rainbowBorder 1.8s linear infinite;
+      box-shadow: 0 0 12px rgba(255, 217, 61, 0.9);
+    }
+    @keyframes rainbowBorder {
+      0% { background-color: #ff6b6b; color: #fff; }
+      25% { background-color: #ffd93d; color: #111; }
+      50% { background-color: #34d399; color: #062b1f; }
+      75% { background-color: #60a5fa; color: #fff; }
+      100% { background-color: #ff6b6b; color: #fff; }
+    }
+
+    .bob {
+      animation: bobbing 2.8s ease-in-out infinite;
+    }
+    @keyframes bobbing {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-5px); }
+    }
+
+    .pop-in {
+      animation: popIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.94) translateY(8px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    /* QR container fix */
+    #qr-container img, #qr-container canvas {
+      margin: 0 auto;
+      display: block;
+      max-width: 100%;
+      height: auto !important;
+      image-rendering: pixelated;
+    }
+
+    /* Toast */
+    #toast-root {
+      position: fixed;
+      top: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 9999;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: none;
+      max-width: 92vw;
+    }
+    .toast-item {
+      background: #111827;
+      color: #ffd93d;
+      border: 2px solid #ffd93d;
+      padding: 8px 14px;
+      font-weight: 700;
+      font-size: 0.85rem;
+      box-shadow: 3px 3px 0 rgba(0,0,0,0.4);
+      animation: popIn 0.2s ease;
+    }
+
+    /* Taskbar */
+    .taskbar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: var(--win-face);
+      border-top: 2px solid var(--win-light);
+      padding: 4px 8px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      z-index: 50;
+      font-size: 0.78rem;
+    }
+
+    body { padding-bottom: 44px; }
+    .word-chip{max-width:100%;white-space:normal;overflow-wrap:anywhere;min-height:36px}
+    .win-window{overflow-wrap:anywhere}
+    #qr-container img{margin:auto}
+    @media(max-width:600px){input,textarea{font-size:16px!important}.win-btn{white-space:normal;min-height:38px}.win-titlebar{flex-wrap:wrap}.word-chip{min-height:40px}}
+    @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+  </style>
+</head>
+<body>
+  <div id="toast-root"></div>
+
+  <!-- Main App Shell -->
+  <div class="max-w-5xl mx-auto px-3 pt-4 pb-8" id="app-root"></div>
+
+  <!-- Retro Taskbar -->
+  <div class="taskbar">
+    <div class="flex items-center gap-2 min-w-0">
+      <button id="btn-home-nav" class="win-btn px-2 py-1 text-xs flex items-center gap-1 whitespace-nowrap">
+        <span>💼</span>
+        <span class="hidden sm:inline">Пуск</span>
+      </button>
+      <div class="win-inset px-2 py-0.5 text-xs font-semibold truncate" id="taskbar-status">
+        ООО «Собес» OS 98
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <button id="btn-mute" class="win-btn px-2 py-1 text-xs whitespace-nowrap" title="Звук">
+        🔊 Звук
+      </button>
+      <div class="win-inset px-2 py-0.5 mono text-xs font-bold whitespace-nowrap" id="taskbar-clock">
+        09:00
+      </div>
+    </div>
+  </div>
+
+<script>
+(() => {
+  'use strict';
+
+  // =========================================================================
+  // 1. AUDIO (Web Audio API synthesized retro corporate SFX)
+  // =========================================================================
+  let audioCtx = null;
+  let isMuted = false;
+
+  function ensureAudio() {
+    if (isMuted) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) audioCtx = new AC();
+    }
+    if (audioCtx && audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playTone(freq, dur = 0.08, type = 'square', vol = 0.06, slideTo = null) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, ctx.currentTime + dur);
+      gain.gain.setValueAtTime(vol, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + dur);
+    } catch (_) {}
+  }
+
+  const SFX = {
+    click: () => playTone(520, 0.04, 'square', 0.04, 680),
+    chipAdd: () => playTone(440, 0.06, 'triangle', 0.08, 660),
+    chipRemove: () => playTone(380, 0.06, 'triangle', 0.07, 240),
+    submit: () => {
+      playTone(523, 0.08, 'triangle', 0.07);
+      setTimeout(() => playTone(659, 0.1, 'triangle', 0.07), 70);
+      setTimeout(() => playTone(784, 0.14, 'triangle', 0.07), 140);
+    },
+    vote: () => {
+      playTone(600, 0.06, 'sine', 0.08);
+      setTimeout(() => playTone(880, 0.12, 'sine', 0.08), 60);
+    },
+    roundStart: () => {
+      [392, 523, 659, 784].forEach((f, i) => setTimeout(() => playTone(f, 0.14, 'triangle', 0.07), i * 85));
+    },
+    fanfare: () => {
+      [523, 523, 659, 784, 659, 1046].forEach((f, i) => setTimeout(() => playTone(f, 0.18, 'triangle', 0.08), i * 110));
+    },
+    error: () => playTone(180, 0.18, 'sawtooth', 0.06, 130),
+  };
+
+  // =========================================================================
+  // 2. DATA BANKS (Russian prompts inspired by Jackbox 8: Job Job)
+  // =========================================================================
+  const AVATAR_COLORS = [
+    { bg: '#fef08a', border: '#a16207', text: '#422006', name: 'Жёлтый', chip: '#fde047' },
+    { bg: '#bbf7d0', border: '#15803d', text: '#052e16', name: 'Мятный', chip: '#86efac' },
+    { bg: '#bfdbfe', border: '#1d4ed8', text: '#172554', name: 'Синий', chip: '#93c5fd' },
+    { bg: '#fecaca', border: '#b91c1c', text: '#450a0a', name: 'Коралловый', chip: '#fca5a5' },
+    { bg: '#e9d5ff', border: '#7e22ce', text: '#3b0764', name: 'Фиолетовый', chip: '#d8b4fe' },
+    { bg: '#fed7aa', border: '#c2410c', text: '#431407', name: 'Оранжевый', chip: '#fdba74' },
+    { bg: '#a5f3fc', border: '#0e7490', text: '#083344', name: 'Бирюзовый', chip: '#67e8f9' },
+    { bg: '#fbcfe8', border: '#be185d', text: '#500724', name: 'Розовый', chip: '#f9a8d4' },
+  ];
+
+  const AVATAR_EMOJIS = ['🧑‍💼', '👨‍💻', '👩‍💼', '🤖', '🦊', '🐱', '🐸', '🦝', '🐼', '🐙'];
+
+  // Phase 1A: 3 Icebreaker questions per player (to harvest rich word banks)
+  const ICEBREAKERS_R1 = [
+    'Опиши свой самый странный сон за последнее время.',
+    'Как бы ты потратил миллион рублей за один час?',
+    'Что ты делаешь, когда уверен, что тебя никто не видит?',
+    'Какой самый нелепый совет тебе давали родители или друзья?',
+    'Опиши идеальный выходной для ленивого супергероя.',
+    'Почему тебя точно не возьмут в космонавты?',
+    'Расскажи о своей самой странной покупке в интернете.',
+    'Какое животное ты бы завёл, если бы не было никаких ограничений?',
+    'Что случилось на самом ужасном свидании или празднике?',
+    'Придумай оправдание, почему ты опоздал на три часа.',
+    'Что лежит на самом дне твоего холодильника прямо сейчас?',
+    'Если бы ты стал злодеем в кино, какой был бы твой коварный план?',
+  ];
+
+  // Phase 1B: Classic Interview questions (2 per player)
+  const INTERVIEWS_R1 = [
+    'Расскажите немного о себе и почему вас стоит нанять.',
+    'Какая ваша главная слабость на работе?',
+    'Кем вы видите себя через пять лет?',
+    'Почему вы ушли с прошлого места работы?',
+    'Каким достижением вы гордитесь больше всего?',
+    'Как вы справляетесь со стрессом перед дедлайном?',
+    'Назовите три причины, почему мы должны поднять вам зарплату.',
+    'Что вы делаете, когда начальник смотрит на ваш монитор?',
+    'Опишите ваш идеальный корпоратив.',
+    'Почему именно вы достойны этой вакансии?',
+  ];
+
+  // Phase 2A: 2 Hypothetical office questions per player
+  const ICEBREAKERS_R2 = [
+    'В офисе внезапно пропал весь кофе и печеньки. Твои действия?',
+    'Босс случайно отправил в общий чат свой личный секрет. Что он написал?',
+    'Ты застрял в лифте с главным директором на два часа. Что ты скажешь?',
+    'Коллега постоянно крадёт твою еду из офисного холодильника. Как отомстишь?',
+    'Тебя попросили провести важную презентацию без подготовки. О чём ты будешь говорить?',
+    'В офис залетел голубь и сел на кресло директора. Что произойдёт дальше?',
+    'Новый стажёр сломал главный сервер компании. Что он сказал в оправдание?',
+    'Тебе дали корпоративную карту на один день с заданием "поднять всем настроение".',
+  ];
+
+  // Phase 2B: Scenario Interview questions (2 per player)
+  const INTERVIEWS_R2 = [
+    'Ваша кружка требует отдельный кабинет. Как убедите директора?',
+    'Вместо премии вам дали гуся. Что напишете в общем чате?',
+    'Клиент кричит на вас по телефону. Как вы сгладите конфликт?',
+    'Вы случайно нажали «ответить всем» с мемом про директора. Ваши слова?',
+    'Завтра проверка из налоговой, а документы съел принтер. Что вы скажете?',
+    'Вам нужно уволить лучшего друга за опоздания. Как начнёте разговор?',
+    'Руководство требует работать в субботу бесплатно. Как вы вежливо откажете?',
+    'Во время созвона вы забыли выключить микрофон. Что услышала вся команда?',
+    'У нас сломался Wi-Fi и встала вся работа. Как вы развлечёте отдел?',
+    'Как вы объясните клиенту, почему проект задержали на полгода?',
+  ];
+
+  // Phase 3A: 1 Final personal question per player
+  const ICEBREAKERS_R3 = [
+    'Напиши искреннюю исповедь уставшего офисного сотрудника, который мечтает о свободе.',
+    'Если бы ты писал книгу о своей жизни, как бы звучала самая честная глава?',
+    'Опиши секретный рецепт счастья, богатства и абсолютного спокойствия на работе.',
+    'О чём ты думаешь, когда в понедельник утром звонит твой будильник?',
+    'Какой девиз на гербе своей семьи ты бы повесил прямо над рабочим столом?',
+  ];
+
+  // Phase 3B: Personal Statement pairs (Round 3 signature mechanic!)
+  const STATEMENT_PAIRS = [
+    { a: 'Я хочу', b: 'Я могу' },
+    { a: 'Я могу', b: 'Я не могу' },
+    { a: 'Я являюсь', b: 'Моя цель —' },
+    { a: 'На самом деле я', b: 'Но за зарплату я готов' },
+    { a: 'Люди думают, что я', b: 'Но правда в том, что я' },
+  ];
+
+  // Bot names & funny Russian icebreaker answers for instant solo/demo play
+  const BOT_PROFILES = [
+    { name: 'Олег Бухгалтер', emoji: '👨‍💻' },
+    { name: 'Ирина HR', emoji: '👩‍💼' },
+    { name: 'Гоша Стажёр', emoji: '🤖' },
+    { name: 'Вика Кофемашина', emoji: '🦊' },
+  ];
+
+  const BOT_ICEBREAKER_ANSWERS = [
+    'вчера ночью я случайно продал любимый диван директору и купил три килограмма сырых пельменей',
+    'мне кажется наш начальник тайно разводит бешеных голубей на крыше вместо работы над проектом',
+    'если мне срочно не дадут отпуск и горячий чай я начну разговаривать с принтером',
+    'однажды я проспал важный созвон потому что всю ночь смотрел видео про танцующих капибар',
+    'секретный план простой нужно быстро притвориться очень умным и нажать самую большую красную кнопку',
+    'я абсолютно точно не умею хранить чужие секреты особенно когда мне дают бесплатные печеньки',
+    'в моём холодильнике с прошлого года живёт загадочный творожок который уже почти умеет говорить',
+    'лучший совет был никогда не доверять коллеге который приходит в офис в понедельник улыбаясь',
+    'если меня возьмут я обещаю громко хлопать в ладоши и никогда не воровать чужой йогурт',
+    'по правде говоря я просто хочу спокойно лежать под пледом и получать много красивых денег',
+    'на прошлом собеседовании я так волновался что случайно обнял кактус и попросил повышение',
+    'каждую пятницу в шесть вечера моя душа мгновенно улетает в далёкий отпуск без телефона',
+  ];
+
+  // =========================================================================
+  // 3. UTILITIES
+  // =========================================================================
+  const PEER_PREFIX = 'sobes-ru-v2-';
+
+  function randChoice(arr) {
+    return arr[Math.floor(Math.random() * arr.length)];
+  }
+
+  function shuffle(arr) {
+    const a = arr.slice();
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  function genRoomCode() {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    let s = '';
+    for (let i = 0; i < 4; i++) s += chars[Math.floor(Math.random() * chars.length)];
+    return s;
+  }
+
+  function genId(prefix = 'p') {
+    return prefix + '_' + Math.random().toString(36).slice(2, 9);
+  }
+
+  function tokenizeRussian(text) {
+    return String(text || '').toLowerCase().match(/[\p{L}\p{N}]+(?:-[\p{L}\p{N}]+)*/gu) || [];
+  }
+
+  function countWords(text) {
+    return tokenizeRussian(text).length;
+  }
+
+  function showToast(msg, ms = 2600) {
+    const root = document.getElementById('toast-root');
+    if (!root) return;
+    const el = document.createElement('div');
+    el.className = 'toast-item';
+    el.textContent = msg;
+    root.appendChild(el);
+    setTimeout(() => { el.remove(); }, ms);
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => showToast('Ссылка скопирована!')).catch(() => fallbackCopy(text));
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.left = '-9999px';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+      showToast('Ссылка скопирована!');
+    } catch (_) {
+      showToast('Не удалось скопировать автоматически');
+    }
+  }
+
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function getMascotSVG(size = 76) {
+    return `
+      <svg width="${size}" height="${size}" viewBox="0 0 100 100" class="bob shrink-0" aria-label="Босс Мистер Монитор">
+        <rect x="14" y="12" width="72" height="58" rx="8" fill="#d4d0c8" stroke="#111827" stroke-width="4"/>
+        <rect x="22" y="20" width="56" height="40" rx="4" fill="#0a246a" stroke="#111827" stroke-width="3"/>
+        <circle cx="38" cy="36" r="5" fill="#ffd93d"/>
+        <circle cx="62" cy="36" r="5" fill="#ffd93d"/>
+        <circle cx="39" cy="36" r="2" fill="#111827"/>
+        <circle cx="63" cy="36" r="2" fill="#111827"/>
+        <path d="M36 50 Q50 58 64 50" fill="none" stroke="#34d399" stroke-width="4" stroke-linecap="round"/>
+        <rect x="40" y="70" width="20" height="8" fill="#808080" stroke="#111827" stroke-width="3"/>
+        <rect x="28" y="78" width="44" height="10" rx="3" fill="#d4d0c8" stroke="#111827" stroke-width="3"/>
+        <polygon points="50,62 44,74 50,86 56,74" fill="#ef4444" stroke="#111827" stroke-width="2"/>
+        <rect x="46" y="59" width="8" height="6" fill="#dc2626" stroke="#111827" stroke-width="2"/>
+      </svg>
+    `;
+  }
+
+  // Round config matching Jackbox 8 Job Job structure
+  const ROUND_CONFIG = {
+    1: {
+      title: 'РАУНД 1: СОБЕСЕДОВАНИЕ',
+      icebreakerCount: 3,
+      interviewCount: 2,
+      minWords: 5,
+      votePoints: 200,
+      royaltyPerWord: 40,
+      rainbowBonus: 150,
+      icebreakerPool: ICEBREAKERS_R1,
+      interviewPool: INTERVIEWS_R1,
+      isFinal: false,
+    },
+    2: {
+      title: 'РАУНД 2: ОФИСНЫЕ СИТУАЦИИ',
+      icebreakerCount: 2,
+      interviewCount: 2,
+      minWords: 5,
+      votePoints: 300,
+      royaltyPerWord: 60,
+      rainbowBonus: 200,
+      icebreakerPool: ICEBREAKERS_R2,
+      interviewPool: INTERVIEWS_R2,
+      isFinal: false,
+    },
+    3: {
+      title: 'РАУНД 3: ЛИЧНОЕ ЗАЯВЛЕНИЕ',
+      icebreakerCount: 1,
+      interviewCount: 2, // Part A + Part B of personal statement
+      minWords: 5,
+      votePoints: 450,
+      royaltyPerWord: 80,
+      rainbowBonus: 250,
+      icebreakerPool: ICEBREAKERS_R3,
+      interviewPool: [],
+      isFinal: true,
+    },
+  };
+
+  // =========================================================================
+  // 4. STATE (Single app, handles Landing, Host, Local Demo, and P2P Client)
+  // =========================================================================
+  const appState = {
+    mode: 'landing', // 'landing' | 'host' | 'client'
+    isLocalDemo: false, // true when playing solo with bots in browser
+    roomCode: '',
+    peerStatus: 'idle', // 'idle' | 'connecting' | 'ready' | 'error'
+    peerError: '',
+    myPlayerId: null,
+    myName: '',
+    timerSeconds: 90, // 0 = no timer
+    hostView: 'screen', // for host who also plays locally in demo mode: shows own controller or TV view
+
+    // Canonical game state (authoritative on Host)
+    game: {
+      phase: 'lobby', // 'lobby' | 'icebreaker' | 'response' | 'voting' | 'round_results' | 'final_results'
+      round: 1,
+      players: [], // { id, name, colorIdx, emoji, score, royaltyTotal, isBot, isHostLocal, connId }
+      icebreakerPrompts: {}, // playerId -> [q1, q2, ...]
+      icebreakerAnswers: {}, // playerId -> [a1, a2, ...]
+      wordBanks: {}, // playerId -> [{ id, text, authorId, authorName, colorIdx }]
+      interviewPrompts: {}, // playerId -> [p1, p2]
+      statementPair: null, // { a, b } for Round 3
+      responses: {}, // playerId -> [ { text, wordIds, usedAuthors }, ... ]
+      matchups: [], // [{ id, prompt, isFinal, contenders: [{ playerId, name, colorIdx, emoji, text, textB, royaltyCount, rainbow }], votes: { voterId: targetPlayerId }, tallied }]
+      currentMatchupIdx: 0,
+      lastRoundDeltas: {}, // playerId -> { votePts, royaltyPts, rainbowPts }
+      timeLeft: 0,
+    },
+
+    // Local UI scratch state for composing answers
+    ui: {
+      iceIdx: 0,
+      iceDraft: '',
+      respIdx: 0,
+      selectedWordIds: [], // current answer slot
+      selectedWordIdsA: [], // round 3 part A
+      selectedWordIdsB: [], // round 3 part B
+      activeSlot: 'A', // 'A' or 'B' in Round 3
+      selectedChipInTrayIdx: null,
+      bankOrder: [], // shuffled/sorted array of word IDs
+      joinCodeInput: '',
+      joinNameInput: '',
+      hasVotedMatchupId: null,
+    }
+  };
+
+  let peer = null;
+  let hostConn = null; // on client: connection to host
+  const clientConns = Object.create(null); // on host: peerId -> DataConnection
+  let timerInterval = null;
+  let botActionTimeout = null;
+  let qrRenderedForCode = '';
+
+  // =========================================================================
+  // 5. NETWORKING (PeerJS WebRTC P2P — serverless GitHub Pages compatible)
+  // =========================================================================
+  function destroyPeer() {
+    const old=peer;
+    peer=null;
+    if(old)try{old.destroy()}catch{}
+    hostConn = null;
+    Object.keys(clientConns).forEach(k => delete clientConns[k]);
+  }
+
+  function startHostP2P() {
+    destroyPeer();
+    clearInterval(timerInterval);
+    appState.myPlayerId=null; appState.mode = 'host';
+    appState.isLocalDemo = false;
+    appState.roomCode = genRoomCode();
+    appState.peerStatus = 'connecting';
+    appState.peerError = '';
+    resetGameToLobby();
+    qrRenderedForCode = '';
+    render();
+
+    if (typeof Peer === 'undefined') {
+      appState.peerStatus = 'error';
+      appState.peerError = 'Библиотека PeerJS не загрузилась (возможно нет доступа к CDN). Вы можете играть в режиме «Тест с ботами»!';
+      render();
+      return;
+    }
+
+    try {
+      const peerId = PEER_PREFIX + appState.roomCode;
+      peer = new Peer(peerId, {
+        debug: 1,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+          ]
+        }
+      });
+
+      peer.on('open', () => {
+        appState.peerStatus = 'ready';
+        showToast(`Комната ${appState.roomCode} готова для P2P!`);
+        render();
+      });
+
+      peer.on('connection', (conn) => {
+        conn.on('open', () => {
+          clientConns[conn.peer] = conn;
+        });
+        conn.on('data', (data) => {
+          handleHostIncoming(conn, data);
+        });
+        const leave=()=>{
+          if(clientConns[conn.peer]!==conn)return;
+          delete clientConns[conn.peer];
+          const g=appState.game;
+          if(g.phase==='lobby')g.players=g.players.filter(p=>p.connId!==conn.peer);
+          else g.players.forEach(p=>{if(p.connId===conn.peer)p.connId=null});
+          broadcastState();
+        };
+        conn.on('close',leave);
+        conn.on('error',leave);
+      });
+
+      peer.on('error', (err) => {
+        appState.peerStatus = 'error';
+        if (err && err.type === 'unavailable-id') {
+          appState.roomCode = genRoomCode();
+          appState.peerError = 'Код комнаты был занят, попробуйте создать заново.';
+        } else {
+          appState.peerError = `Ошибка P2P: ${err?.message || err?.type || 'не удалось подключиться'}. Проверьте интернет или используйте «Тест с ботами».`;
+        }
+        render();
+      });
+    } catch (e) {
+      appState.peerStatus = 'error';
+      appState.peerError = 'Не удалось запустить WebRTC в этом браузере.';
+      render();
+    }
+  }
+
+  function startLocalDemo() {
+    destroyPeer();
+    clearInterval(timerInterval);
+    appState.myPlayerId=null; appState.mode = 'host';
+    appState.isLocalDemo = true;
+    appState.roomCode = 'DEMO';
+    appState.peerStatus = 'ready';
+    appState.peerError = '';
+    resetGameToLobby();
+
+    // Add local human player + 2 bots immediately so the user can hit Start in 1 click!
+    const myId = genId('me');
+    appState.myPlayerId = myId;
+    appState.myName = 'Ты';
+    appState.game.players.push({
+      id: myId,
+      name: 'Ты',
+      colorIdx: 0,
+      emoji: '😎',
+      score: 0,
+      royaltyTotal: 0,
+      isBot: false,
+      isHostLocal: true,
+      connId: null,
+    });
+    addBotPlayer();
+    addBotPlayer();
+    SFX.roundStart();
+    showToast('Демо-режим готов: ты + 2 бота!');
+    render();
+  }
+
+  function joinRoomP2P(code, name) {
+    const cleanCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    const cleanName = (name || '').trim().slice(0, 18) || 'Игрок';
+    if (cleanCode.length !== 4) {
+      SFX.error();
+      showToast('Введите корректный код комнаты');
+      return;
+    }
+
+    destroyPeer();
+    appState.mode = 'client';
+    appState.isLocalDemo = false;
+    appState.roomCode = cleanCode;
+    appState.myName = cleanName;
+    resetGameToLobby();
+    appState._clientMeta=null;
+    const storageKey='sobes:'+cleanCode;
+    let identity;
+    try{identity=JSON.parse(sessionStorage.getItem(storageKey))}catch{}
+    if(!identity || identity.name!==cleanName){
+      identity={name:cleanName,id:genId('pl'),key:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
+      try{sessionStorage.setItem(storageKey,JSON.stringify(identity))}catch{}
+    }
+    appState.myPlayerId=identity.id;
+    appState.peerStatus = 'connecting';
+    appState.peerError = '';
+    render();
+
+    if (typeof Peer === 'undefined') {
+      appState.peerStatus = 'error';
+      appState.peerError = 'Не удалось загрузить PeerJS CDN.';
+      render();
+      return;
+    }
+
+    try {
+      peer = new Peer(undefined, {
+        debug: 1,
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.l.google.com:19302' },
+            { urls: 'stun:stun1.l.google.com:19302' },
+          ]
+        }
+      });
+      const clientPeer=peer;
+      setTimeout(()=>{
+        if(peer===clientPeer && appState.peerStatus==='connecting'){
+          destroyPeer(); appState.peerStatus='error';
+          appState.peerError='Нет связи. Проверь код и попробуй другую сеть.'; render();
+        }
+      },18000);
+      peer.on('open', () => {
+        if(peer!==clientPeer)return;
+        const hostId = PEER_PREFIX + cleanCode;
+        hostConn = peer.connect(hostId, { reliable: true });
+        hostConn.on('open', () => {
+          if(peer!==clientPeer)return;
+          sendToHost({
+            type: 'JOIN',
+            playerId: appState.myPlayerId,
+            name: appState.myName,key:identity.key,
+          });
+          SFX.submit();
+
+        });
+        hostConn.on('data',msg=>{if(peer===clientPeer)handleClientIncoming(msg)});
+        hostConn.on('close', () => {
+          if(peer!==clientPeer)return;
+          appState.peerStatus = 'error';
+          appState.peerError = 'Соединение с хостом прервано.';
+          render();
+        });
+        hostConn.on('error', (err) => {
+          if(peer!==clientPeer)return;
+          appState.peerStatus = 'error';
+          appState.peerError = `Не удалось войти в комнату ${cleanCode}: ${err?.message || 'проверьте код'}`;
+          render();
+        });
+      });
+
+      peer.on('error', (err) => {
+          if(peer!==clientPeer)return;
+        appState.peerStatus = 'error';
+        appState.peerError = `Ошибка подключения: ${err?.type || err?.message || 'хост не найден'}`;
+        render();
+      });
+    } catch (_) {
+      appState.peerStatus = 'error';
+      appState.peerError = 'WebRTC недоступен в этом браузере.';
+      render();
+    }
+  }
+
+  function sendToHost(msg) {
+    const g=appState.game, id=appState.myPlayerId;
+    msg.round=g.round;
+    msg.slot=g.phase==='icebreaker'
+      ? (appState.isLocalDemo?g.icebreakerAnswers[id]?.length:appState._clientMeta?.myIceAnswersCount)
+      : (appState.isLocalDemo?g.responses[id]?.length||0:appState._clientMeta?.myResponsesCount);
+    if (appState.isLocalDemo) {
+      handleHostIncoming(null, msg);
+      return;
+    }
+    if (hostConn && hostConn.open) {
+      try { hostConn.send(msg); } catch (_) {}
+    }
+  }
+
+  function buildPersonalizedPayload(playerId) {
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    return {
+      phase: g.phase,
+      round: g.round,
+      roundTitle: cfg.title,
+      minWords: cfg.minWords,
+      isFinal: cfg.isFinal,
+      timeLeft: g.timeLeft,
+      players: g.players.map(p => ({
+        id: p.id, name: p.name, colorIdx: p.colorIdx, emoji: p.emoji,
+        score: p.score, royaltyTotal: p.royaltyTotal, isBot: p.isBot,
+        doneIce: (g.icebreakerAnswers[p.id] || []).length >= cfg.icebreakerCount,
+        doneResp: g.round === 3
+          ? (g.responses[p.id] && g.responses[p.id].length >= 2)
+          : (g.responses[p.id] && g.responses[p.id].length >= cfg.interviewCount),
+      })),
+      myPrompts: g.icebreakerPrompts[playerId] || [],
+      myIceAnswersCount: (g.icebreakerAnswers[playerId] || []).length,
+      myBank: g.wordBanks[playerId] || [],
+      myInterviews: g.interviewPrompts[playerId] || [],
+      statementPair: g.statementPair,
+      myResponsesCount: (g.responses[playerId] || []).length,
+      currentMatchup: g.phase === 'voting' ? g.matchups[g.currentMatchupIdx] || null : null,
+      matchupIdx: g.currentMatchupIdx,
+      matchupTotal: g.matchups.length,
+      lastRoundDeltas: g.lastRoundDeltas,
+    };
+  }
+
+  function broadcastState() {
+    if (appState.isLocalDemo) {
+      render();
+      return;
+    }
+    appState.game.players.forEach(p => {
+      if (p.isBot || !p.connId) return;
+      const conn = clientConns[p.connId];
+      if (conn && conn.open) {
+        try {
+          conn.send({
+            type: 'STATE_SYNC',
+            payload: buildPersonalizedPayload(p.id),
+          });
+        } catch (_) {}
+      }
+    });
+    render();
+  }
+
+  function handleHostIncoming(conn, data) {
+    if (!data || !data.type) return;
+    const g = appState.game;
+
+    const reject = reason => conn?.send({type:'REJECT',reason});
+    if (data.type === 'JOIN') {
+      if(!conn || conn.playerId || !/^pl_[a-z0-9]{7,16}$/.test(data.playerId) ||
+         typeof data.name!=='string' || typeof data.key!=='string' || data.key.length!==32) return;
+      const existing = g.players.find(p => p.id === data.playerId);
+      if (existing) {
+        if(existing.key!==data.key) return reject('Место уже занято');
+        existing.connId = conn.peer;
+      } else {
+        if(g.phase!=='lobby') return reject('Игра уже идёт. Дождись следующей партии.');
+        if(g.players.length>=10) return reject('В комнате уже 10 игроков.');
+        const usedColors = new Set(g.players.map(p => p.colorIdx));
+        let colorIdx = g.players.length % AVATAR_COLORS.length;
+        for (let i = 0; i < AVATAR_COLORS.length; i++) {
+          if (!usedColors.has(i)) { colorIdx = i; break; }
+        }
+        g.players.push({
+          id: data.playerId,
+          name: (data.name || 'Игрок').slice(0, 18),
+          colorIdx,
+          emoji: AVATAR_EMOJIS[g.players.length % AVATAR_EMOJIS.length],
+          score: 0,
+          royaltyTotal: 0,
+          isBot: false,
+          key:data.key,
+          isHostLocal: false,
+          connId: conn ? conn.peer : null,
+        });
+        SFX.chipAdd();
+        showToast(`${data.name} вошёл в комнату!`);
+      }
+      conn.playerId=data.playerId;
+      broadcastState();
+      return;
+    }
+
+    const id=conn ? conn.playerId : appState.myPlayerId;
+    if(!g.players.some(p=>p.id===id && (conn ? p.connId===conn.peer : p.isHostLocal)))return;
+    if(data.round!==g.round)return;
+    const cfg=ROUND_CONFIG[g.round];
+    if(data.type==='SUBMIT_ICEBREAKER' && g.phase==='icebreaker'){
+      const list=g.icebreakerAnswers[id];
+      if(data.slot!==list.length || list.length>=cfg.icebreakerCount ||
+        typeof data.text!=='string' || data.text.length>400 || countWords(data.text)<5)return;
+      list.push(data.text.trim());
+      checkIcebreakerComplete();
+    }else if(g.phase==='response' && data.type===(cfg.isFinal?'SUBMIT_FINAL_RESPONSE':'SUBMIT_RESPONSE')){
+      const list=g.responses[id] ||= [];
+      if(data.slot!==list.length || list.length>=2)return;
+      const bank=new Map(g.wordBanks[id].map(w=>[w.id,w]));
+      const seen=new Set();
+      const parts=[];
+      for(const obj of cfg.isFinal?[data.partA,data.partB]:[data.responseObj]){
+        const ids=obj?.wordIds;
+        if(!Array.isArray(ids)||!ids.length||ids.length>bank.size)return;
+        for(const wid of ids){
+          if(!bank.has(wid)||seen.has(wid))return;
+          seen.add(wid);
+        }
+        const words=ids.map(w=>bank.get(w));
+        parts.push({wordIds:ids,text:words.map(w=>w.text).join(' '),
+          usedAuthors:[...new Set(words.map(w=>w.authorId))]});
+      }
+      list.push(...parts);
+      checkResponsesComplete();
+    }else if(data.type==='CAST_VOTE' && g.phase==='voting'){
+      const m=g.matchups[g.currentMatchupIdx];
+      if(!m || m.id!==data.matchupId || m.tallied || m.votes[id] || !mayVote(m,id)
+         || id===data.targetPlayerId || !m.contenders.some(c=>c.playerId===data.targetPlayerId))return;
+      m.votes[id]=data.targetPlayerId;
+      checkVotesComplete();
+    }else return;
+    broadcastState();
+  }
+
+  function handleClientIncoming(msg) {
+    if(msg?.type==='REJECT'){
+      appState.peerStatus='error';appState.peerError=msg.reason;render();return;
+    }
+    if(msg?.type==='CLOCK'){updateTimer(msg.seconds);return;}
+    if(msg?.type!=='STATE_SYNC')return;
+    appState.peerStatus='ready';
+    const p = msg.payload;
+    const editing=document.activeElement?.id==='ice-input' && p.phase==='icebreaker'
+      && appState._clientMeta?.myIceAnswersCount===p.myIceAnswersCount;
+    const prevPhase = appState.game.phase;
+    const prevMatchupId = appState.game.matchups?.[0]?.id;
+
+    appState.game.phase = p.phase;
+    appState.game.round = p.round;
+    appState.game.timeLeft = p.timeLeft;
+    appState.game.players = p.players;
+    appState.game.icebreakerPrompts[appState.myPlayerId] = p.myPrompts;
+    appState.game.wordBanks[appState.myPlayerId] = p.myBank;
+    appState.game.interviewPrompts[appState.myPlayerId] = p.myInterviews;
+    appState.game.statementPair = p.statementPair;
+    appState.game.matchups = p.currentMatchup ? [p.currentMatchup] : [];
+    appState.game.currentMatchupIdx = 0;
+    appState.game.lastRoundDeltas = p.lastRoundDeltas || {};
+    appState._clientMeta = p;
+    if(editing)return;
+    if(p.currentMatchup?.votes[appState.myPlayerId])appState.ui.hasVotedMatchupId=p.currentMatchup.id;
+
+    if (prevPhase !== p.phase) {
+      resetLocalComposer();
+      if (p.phase === 'icebreaker' || p.phase === 'response') SFX.roundStart();
+      if (p.phase === 'final_results') SFX.fanfare();
+    }
+    if (p.phase === 'response' && p.myBank && p.myBank.length && appState.ui.bankOrder.length === 0) {
+      appState.ui.bankOrder = p.myBank.map(w => w.id);
+    }
+    if (p.phase === 'voting' && p.currentMatchup && p.currentMatchup.id !== prevMatchupId) {
+      appState.ui.hasVotedMatchupId = p.currentMatchup.votes[appState.myPlayerId]?p.currentMatchup.id:null;
+    }
+    render();
+  }
+
+  // =========================================================================
+  // 6. GAME ENGINE (Host-side rules mirroring Jackbox 8: Job Job)
+  // =========================================================================
+  function resetGameToLobby() {
+    clearInterval(timerInterval);
+    clearTimeout(botActionTimeout);
+    appState.game = {
+      phase: 'lobby',
+      round: 1,
+      players: [],
+      icebreakerPrompts: {},
+      icebreakerAnswers: {},
+      wordBanks: {},
+      interviewPrompts: {},
+      statementPair: null,
+      responses: {},
+      matchups: [],
+      currentMatchupIdx: 0,
+      lastRoundDeltas: {},
+      timeLeft: 0,
+    };
+    resetLocalComposer();
+  }
+
+  function resetLocalComposer() {
+    appState.ui.iceIdx = 0;
+    appState.ui.iceDraft = '';
+    appState.ui.respIdx = 0;
+    appState.ui.selectedWordIds = [];
+    appState.ui.selectedWordIdsA = [];
+    appState.ui.selectedWordIdsB = [];
+    appState.ui.activeSlot = 'A';
+    appState.ui.selectedChipInTrayIdx = null;
+    appState.ui.bankOrder = [];
+    appState.ui.hasVotedMatchupId = null;
+  }
+
+  function addBotPlayer() {
+    const g = appState.game;
+    if (g.players.length >= 10) {
+      showToast('Максимум 10 игроков');
+      return;
+    }
+    const usedNames = new Set(g.players.map(p => p.name));
+    let prof = BOT_PROFILES.find(b => !usedNames.has(b.name));
+    if (!prof) {
+      prof = { name: `Бот-${g.players.length}`, emoji: AVATAR_EMOJIS[g.players.length % AVATAR_EMOJIS.length] };
+    }
+    const colorIdx = g.players.length % AVATAR_COLORS.length;
+    g.players.push({
+      id: genId('bot'),
+      name: prof.name,
+      colorIdx,
+      emoji: prof.emoji,
+      score: 0,
+      royaltyTotal: 0,
+      isBot: true,
+      isHostLocal: false,
+      connId: null,
+    });
+    SFX.chipAdd();
+    broadcastState();
+  }
+
+  function updateTimer(seconds){
+    appState.game.timeLeft=seconds;
+    document.querySelectorAll('[data-clock]').forEach(el=>el.textContent=seconds+'с');
+  }
+  function startPhaseTimer(seconds, onExpire) {
+    const deadline=Date.now()+seconds*1000;
+    clearInterval(timerInterval);
+    if (!seconds || seconds <= 0) {
+      appState.game.timeLeft = 0;
+      return;
+    }
+    appState.game.timeLeft = seconds;
+    timerInterval = setInterval(() => {
+      updateTimer(Math.max(0,Math.ceil((deadline-Date.now())/1000)));
+      for(const c of Object.values(clientConns)){
+        if(c.open && c.playerId)c.send({type:'CLOCK',seconds:appState.game.timeLeft});
+      }
+      if (appState.game.timeLeft <= 0) {
+        clearInterval(timerInterval);
+        onExpire();
+      }
+    }, 1000);
+  }
+
+  function startRound(roundNum) {
+    const g = appState.game;
+    if (g.players.length < 3) {
+      SFX.error();
+      showToast('Нужно минимум 3 игрока (можно добавить ботов!)');
+      return;
+    }
+    g.round = roundNum;
+    g.phase = 'icebreaker';
+    g.icebreakerPrompts = {};
+    g.icebreakerAnswers = {};
+    g.wordBanks = {};
+    g.interviewPrompts = {};
+    g.responses = {};
+    g.matchups = [];
+    g.currentMatchupIdx = 0;
+    g.lastRoundDeltas = {};
+    resetLocalComposer();
+
+    const cfg = ROUND_CONFIG[roundNum];
+    const pool = shuffle(cfg.icebreakerPool);
+    g.players.forEach((p, i) => {
+      const assigned = [];
+      for (let k = 0; k < cfg.icebreakerCount; k++) {
+        assigned.push(pool[(i * cfg.icebreakerCount + k) % pool.length]);
+      }
+      g.icebreakerPrompts[p.id] = assigned;
+      g.icebreakerAnswers[p.id] = [];
+    });
+
+    SFX.roundStart();
+    startPhaseTimer(appState.timerSeconds > 0 ? appState.timerSeconds : 0, forceFinishIcebreakers);
+    broadcastState();
+    scheduleBotIcebreakers();
+  }
+
+  function scheduleBotIcebreakers() {
+    clearTimeout(botActionTimeout);
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    botActionTimeout = setTimeout(() => {
+      if (g.phase !== 'icebreaker') return;
+      g.players.forEach(p => {
+        if (!p.isBot) return;
+        const answers = g.icebreakerAnswers[p.id] || [];
+        while (answers.length < cfg.icebreakerCount) {
+          answers.push(randChoice(BOT_ICEBREAKER_ANSWERS));
+        }
+        g.icebreakerAnswers[p.id] = answers;
+      });
+      checkIcebreakerComplete();
+      broadcastState();
+    }, 1400);
+  }
+
+  function forceFinishIcebreakers() {
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    g.players.forEach(p => {
+      const arr = g.icebreakerAnswers[p.id] || [];
+      while (arr.length < cfg.icebreakerCount) {
+        arr.push('я просто очень люблю свою работу и бесплатные печеньки');
+      }
+      g.icebreakerAnswers[p.id] = arr;
+    });
+    startResponsePhase();
+  }
+
+  function checkIcebreakerComplete() {
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    const allDone = g.players.every(p => (g.icebreakerAnswers[p.id] || []).length >= cfg.icebreakerCount);
+    if (allDone) startResponsePhase();
+  }
+
+  // Build word banks: each player gets words cut from 2-3 OTHER players' icebreaker answers!
+  function startResponsePhase() {
+    clearInterval(timerInterval);
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    g.phase = 'response';
+    g.responses = {};
+    g.wordBanks = {};
+    g.interviewPrompts = {};
+    resetLocalComposer();
+
+    // A shuffled cycle gives every player equally many donors and recipients.
+    const seats = shuffle(g.players);
+    const count = Math.min(3,seats.length-1);
+    seats.forEach((p,i) => {
+      const bank = [];
+      for(let d=1;d<=count;d++){
+        const donor = seats[(i+d)%seats.length];
+        const words = tokenizeRussian(randChoice(g.icebreakerAnswers[donor.id]));
+        words.forEach((w,wi) => {
+          bank.push({
+            id: `${donor.id}_${wi}_${Math.random().toString(36).slice(2, 5)}`,
+            text: w,
+            authorId: donor.id,
+            authorName: donor.name,
+            colorIdx: donor.colorIdx,
+          });
+        });
+      }
+
+      g.wordBanks[p.id] = shuffle(bank);
+    });
+
+    if (cfg.isFinal) {
+      g.statementPair = randChoice(STATEMENT_PAIRS);
+      g.players.forEach(p => {
+        g.interviewPrompts[p.id] = [g.statementPair.a, g.statementPair.b];
+      });
+    } else {
+      const ipool = shuffle(cfg.interviewPool);
+      // Edge i connects slot 0 of player i to slot 1 of the next player.
+      g.duels = seats.map((p,i) => ({
+        prompt:ipool[i % ipool.length], left:p.id, right:seats[(i+1)%seats.length].id
+      }));
+      for(const {prompt,left,right} of g.duels){
+        (g.interviewPrompts[left] ||= [])[0]=prompt;
+        (g.interviewPrompts[right] ||= [])[1]=prompt;
+      }
+    }
+
+    // Set bankOrder for local host-player if in demo mode
+    if (appState.isLocalDemo && appState.myPlayerId && g.wordBanks[appState.myPlayerId]) {
+      appState.ui.bankOrder = g.wordBanks[appState.myPlayerId].map(w => w.id);
+    }
+
+    SFX.roundStart();
+    startPhaseTimer(appState.timerSeconds > 0 ? appState.timerSeconds + 20 : 0, forceFinishResponses);
+    broadcastState();
+    scheduleBotResponses();
+  }
+
+  function makeBotResponse(bank, targetLen = 5) {
+    const picked = shuffle(bank).slice(0, Math.min(targetLen, bank.length));
+    const usedAuthors = [...new Set(picked.map(w => w.authorId))];
+    return {
+      text: picked.map(w => w.text).join(' '),
+      wordIds: picked.map(w => w.id),
+      usedAuthors,
+    };
+  }
+
+  function scheduleBotResponses() {
+    clearTimeout(botActionTimeout);
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    botActionTimeout = setTimeout(() => {
+      if (g.phase !== 'response') return;
+      g.players.forEach(p => {
+        if (!p.isBot) return;
+        const bank = g.wordBanks[p.id] || [];
+        if (cfg.isFinal) {
+          const a=makeBotResponse(bank,4);
+          g.responses[p.id]=[a,makeBotResponse(bank.filter(w=>!a.wordIds.includes(w.id)),4)];
+        } else {
+          const arr = [];
+          for (let k = 0; k < cfg.interviewCount; k++) {
+            arr.push(makeBotResponse(bank, 5));
+          }
+          g.responses[p.id] = arr;
+        }
+      });
+      checkResponsesComplete();
+      broadcastState();
+    }, 1500);
+  }
+
+  function forceFinishResponses() {
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    g.players.forEach(p => {
+      const bank = g.wordBanks[p.id] || [];
+      const arr = g.responses[p.id] || [];
+      while (arr.length < cfg.interviewCount) {
+        arr.push(makeBotResponse(cfg.isFinal?bank.filter(w=>!arr[0]?.wordIds.includes(w.id)):bank, 4));
+      }
+      g.responses[p.id] = arr;
+    });
+    startVotingPhase();
+  }
+
+  function checkResponsesComplete() {
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    const allDone = g.players.every(p => (g.responses[p.id] || []).length >= cfg.interviewCount);
+    if (allDone) startVotingPhase();
+  }
+
+  function startVotingPhase() {
+    clearInterval(timerInterval);
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    g.phase = 'voting';g.timeLeft=0;
+    g.matchups = [];
+    g.currentMatchupIdx = 0;
+    appState.ui.hasVotedMatchupId = null;
+
+    if (cfg.isFinal) {
+      const pool=shuffle(g.players);
+      while(pool.length){
+        const group=pool.splice(0,pool.length===4?2:3);
+        g.matchups.push({id:genId('m'),isFinal:true,
+          prompt:g.statementPair.a+' … / '+g.statementPair.b+' …',
+          statementA:g.statementPair.a,statementB:g.statementPair.b,
+          contenders:group.map(buildFinalContender),votes:{},tallied:false});
+      }
+    } else {
+      const entry=(id,slot)=>buildNormalContender(g.players.find(p=>p.id===id),g.responses[id][slot]);
+      g.matchups=shuffle(g.duels).map(({left,right,prompt})=>({
+        id:genId('m'),prompt,isFinal:false,
+        contenders:shuffle([entry(left,0),entry(right,1)]),votes:{},tallied:false
+      }));
+    }
+
+    // Track per-round point deltas
+    g.players.forEach(p => {
+      g.lastRoundDeltas[p.id] = { votePts: 0, royaltyPts: 0, rainbowPts: 0 };
+    });
+
+    // Calculate Word Royalty & Rainbow Bonus immediately from submitted responses!
+    g.players.forEach(p => {
+      const bank = g.wordBanks[p.id] || [];
+      const bankById = {};
+      bank.forEach(w => { bankById[w.id] = w; });
+      const possibleAuthors = new Set(bank.map(w => w.authorId));
+      const parts=g.responses[p.id]||[];
+      const pResponses=cfg.isFinal?[{wordIds:parts.flatMap(r=>r.wordIds)}]:parts;
+      pResponses.forEach(r => {
+        const usedAuthors = new Set();
+        (r.wordIds || []).forEach(wid => {
+          const w = bankById[wid];
+          if (w) {
+            usedAuthors.add(w.authorId);
+            const author = g.players.find(pl => pl.id === w.authorId);
+            if (author) {
+              author.score += cfg.royaltyPerWord;
+              author.royaltyTotal += cfg.royaltyPerWord;
+              g.lastRoundDeltas[author.id].royaltyPts += cfg.royaltyPerWord;
+            }
+          }
+        });
+        if (possibleAuthors.size > 1 && usedAuthors.size >= possibleAuthors.size) {
+          p.score += cfg.rainbowBonus;
+          g.lastRoundDeltas[p.id].rainbowPts += cfg.rainbowBonus;
+        }
+      });
+    });
+
+    SFX.roundStart();
+    broadcastState();
+    scheduleBotVotes();
+  }
+
+  function buildNormalContender(player, resp) {
+    const bank = appState.game.wordBanks[player.id] || [];
+    const possibleAuthors = new Set(bank.map(w => w.authorId));
+    const isRainbow = possibleAuthors.size > 1 && (resp.usedAuthors || []).length >= possibleAuthors.size;
+    return {
+      playerId: player.id,
+      name: player.name,
+      colorIdx: player.colorIdx,
+      emoji: player.emoji,
+      text: resp.text || 'молчу...',
+      wordCount: (resp.wordIds || []).length,
+      isRainbow,
+    };
+  }
+
+  function buildFinalContender(player) {
+    const resps = appState.game.responses[player.id] || [];
+    const rA = resps[0] || { text: '...', wordIds: [], usedAuthors: [] };
+    const rB = resps[1] || { text: '...', wordIds: [], usedAuthors: [] };
+    const bank = appState.game.wordBanks[player.id] || [];
+    const possibleAuthors = new Set(bank.map(w => w.authorId));
+    const allUsed = new Set([...(rA.usedAuthors || []), ...(rB.usedAuthors || [])]);
+    return {
+      playerId: player.id,
+      name: player.name,
+      colorIdx: player.colorIdx,
+      emoji: player.emoji,
+      text: rA.text || '...',
+      textB: rB.text || '...',
+      isRainbow: possibleAuthors.size > 1 && allUsed.size >= possibleAuthors.size,
+    };
+  }
+
+  function scheduleBotVotes() {
+    clearTimeout(botActionTimeout);
+    const g = appState.game;
+    const m = g.matchups[g.currentMatchupIdx];
+    if (!m || g.phase !== 'voting') return;
+    startPhaseTimer(appState.timerSeconds?30:0,tallyCurrentMatchup);
+    broadcastState();
+    botActionTimeout = setTimeout(() => {
+      if (g.phase !== 'voting' || !g.matchups[g.currentMatchupIdx] || g.matchups[g.currentMatchupIdx].tallied) return;
+      g.players.forEach(p => {
+        if (!p.isBot || !mayVote(m,p.id)) return;
+        const allowed = m.contenders.filter(c => c.playerId !== p.id);
+        if (allowed.length > 0 && !m.votes[p.id]) {
+          m.votes[p.id] = randChoice(allowed).playerId;
+        }
+      });
+      checkVotesComplete();
+      broadcastState();
+    }, 900);
+  }
+
+  function mayVote(m,id){
+    return m.contenders.length===appState.game.players.length || !m.contenders.some(c=>c.playerId===id);
+  }
+  function checkVotesComplete() {
+    const g = appState.game;
+    const m = g.matchups[g.currentMatchupIdx];
+    if (!m || m.tallied) return;
+    const eligibleVoters=g.players.filter(p=>mayVote(m,p.id));
+    const totalEligible = Math.max(1, eligibleVoters.length);
+    const castCount = eligibleVoters.filter(v => m.votes[v.id]).length;
+    if (castCount >= totalEligible) {
+      tallyCurrentMatchup();
+    }
+  }
+
+  function tallyCurrentMatchup() {
+    const g = appState.game;
+    const m = g.matchups[g.currentMatchupIdx];
+    if (!m || m.tallied) return;
+    clearInterval(timerInterval);g.timeLeft=0;m.tallied = true;
+    const cfg = ROUND_CONFIG[g.round];
+    Object.values(m.votes).forEach(targetId => {
+      const p = g.players.find(pl => pl.id === targetId);
+      if (p) {
+        p.score += cfg.votePoints;
+        g.lastRoundDeltas[p.id].votePts += cfg.votePoints;
+      }
+    });
+    SFX.vote();
+    broadcastState();
+  }
+
+  function nextMatchupOrResults() {
+    const g = appState.game;
+    if (g.currentMatchupIdx + 1 < g.matchups.length) {
+      g.currentMatchupIdx += 1;
+      appState.ui.hasVotedMatchupId = null;
+      broadcastState();
+      scheduleBotVotes();
+    } else {
+      if (g.round < 3) {
+        g.phase = 'round_results';
+        SFX.roundStart();
+      } else {
+        g.phase = 'final_results';
+        SFX.fanfare();
+      }
+      broadcastState();
+    }
+  }
+
+  // =========================================================================
+  // 7. LOCAL COMPOSER HELPERS (Word bank tap, reorder, shuffle, sort)
+  // =========================================================================
+  function getMyBank() {
+    return appState.game.wordBanks[appState.myPlayerId] || [];
+  }
+
+  function getActiveWordIdsArray() {
+    if (appState.game.round === 3) {
+      return appState.ui.activeSlot === 'A' ? appState.ui.selectedWordIdsA : appState.ui.selectedWordIdsB;
+    }
+    return appState.ui.selectedWordIds;
+  }
+
+  function setActiveWordIdsArray(arr) {
+    if (appState.game.round === 3) {
+      if (appState.ui.activeSlot === 'A') appState.ui.selectedWordIdsA = arr;
+      else appState.ui.selectedWordIdsB = arr;
+    } else {
+      appState.ui.selectedWordIds = arr;
+    }
+  }
+
+  function addWordToTray(wordId) {
+    const arr = getActiveWordIdsArray();
+    if (arr.includes(wordId)) return;
+    // In round 3 make sure word isn't already used in the other slot
+    if (appState.game.round === 3) {
+      const other = appState.ui.activeSlot === 'A' ? appState.ui.selectedWordIdsB : appState.ui.selectedWordIdsA;
+      if (other.includes(wordId)) return;
+    }
+    arr.push(wordId);
+    SFX.chipAdd();
+    render();
+  }
+
+  function removeWordFromTray(idx) {
+    const arr = getActiveWordIdsArray();
+    if (idx < 0 || idx >= arr.length) return;
+    arr.splice(idx, 1);
+    appState.ui.selectedChipInTrayIdx = null;
+    SFX.chipRemove();
+    render();
+  }
+
+  function moveTrayWord(dir) {
+    const arr = getActiveWordIdsArray();
+    const idx = appState.ui.selectedChipInTrayIdx;
+    if (idx === null || idx < 0 || idx >= arr.length) return;
+    const target = idx + dir;
+    if (target < 0 || target >= arr.length) return;
+    [arr[idx], arr[target]] = [arr[target], arr[idx]];
+    appState.ui.selectedChipInTrayIdx = target;
+    SFX.click();
+    render();
+  }
+
+  function shuffleBank() {
+    const bank = getMyBank();
+    appState.ui.bankOrder = shuffle(bank).map(w => w.id);
+    SFX.click();
+    render();
+  }
+
+  function sortBank() {
+    const bank = getMyBank();
+    appState.ui.bankOrder = bank.slice().sort((a, b) => a.text.localeCompare(b.text, 'ru')).map(w => w.id);
+    SFX.click();
+    render();
+  }
+
+  function startForMe() {
+    const bank = getMyBank();
+    const arr = getActiveWordIdsArray();
+    const otherUsed = appState.game.round === 3
+      ? (appState.ui.activeSlot === 'A' ? appState.ui.selectedWordIdsB : appState.ui.selectedWordIdsA)
+      : [];
+    const avail = shuffle(bank.filter(w => !arr.includes(w.id) && !otherUsed.includes(w.id)));
+    if (avail.length === 0) return;
+    avail.slice(0, 3).forEach(w => arr.push(w.id));
+    SFX.chipAdd();
+    render();
+  }
+
+  function clearTray() {
+    setActiveWordIdsArray([]);
+    appState.ui.selectedChipInTrayIdx = null;
+    SFX.chipRemove();
+    render();
+  }
+
+  // =========================================================================
+  // 8. QR CODE RENDERING (for P2P Host Lobby)
+  // =========================================================================
+  function renderQRIfNeeded() {
+    const container = document.getElementById('qr-container');
+    if (!container || appState.isLocalDemo || appState.mode !== 'host' || appState.game.phase !== 'lobby') return;
+    if (!appState.roomCode) return;
+    const base = window.location.href.split('?')[0].split('#')[0];
+    const joinUrl = `${base}?room=${appState.roomCode}`;
+    if (qrRenderedForCode === joinUrl && container.children.length > 0) return;
+    container.innerHTML = '';
+    if (typeof QRCode !== 'undefined') {
+      try {
+        new QRCode(container, {
+          text: joinUrl,
+          width: 168,
+          height: 168,
+          colorDark: '#0a246a',
+          colorLight: '#ffffff',
+          correctLevel: QRCode.CorrectLevel.M,
+        });
+        qrRenderedForCode = joinUrl;
+      } catch (_) {
+        container.innerHTML = `<div class="text-xs text-red-700 p-2">QR недоступен</div>`;
+      }
+    } else {
+      container.innerHTML = `<div class="text-xs p-2">Код: <b>${escapeHtml(appState.roomCode)}</b></div>`;
+    }
+  }
+
+  // =========================================================================
+  // 9. UI RENDERERS
+  // =========================================================================
+  function render() {
+    const root = document.getElementById('app-root');
+    const tb = document.getElementById('taskbar-status');
+    if (tb) {
+      if (appState.mode === 'landing') tb.textContent = 'ООО «Собес» — Главное меню';
+      else if (appState.isLocalDemo) tb.textContent = `ДЕМО-РЕЖИМ • Раунд ${appState.game.round}/3`;
+      else tb.textContent = `Комната: ${appState.roomCode} • ${appState.mode === 'host' ? 'ХОСТ' : appState.myName}`;
+    }
+
+    if (appState.mode === 'landing') {
+      root.innerHTML = renderLanding();
+    } else if (appState.mode === 'host') {
+      root.innerHTML = renderHostView();
+    } else {
+      root.innerHTML = renderClientView();
+    }
+
+    bindHandlers();
+    if(appState.mode==='landing' && location.search.includes('room=') && !appState.ui.joinCodeInput){
+      document.getElementById('input-join-name')?.scrollIntoView({block:'center'});
+    }
+    renderQRIfNeeded();
+  }
+
+  function renderLanding() {
+    const params = new URLSearchParams(window.location.search);
+    const urlRoom = (params.get('room') || '').toUpperCase();
+    const codeVal = appState.ui.joinCodeInput || urlRoom;
+    const nameVal = appState.ui.joinNameInput || '';
+
+    return `
+      <div class="pop-in max-w-2xl mx-auto mt-2 sm:mt-8">
+        <div class="win-window">
+          <div class="win-titlebar">
+            <div class="flex items-center gap-2 text-sm sm:text-base">
+              <span>💼</span>
+              <span>СОБЕС! — Портал трудоустройства v1.0</span>
+            </div>
+            <div class="flex gap-1">
+              <span class="win-btn px-1.5 text-xs leading-tight">_</span>
+              <span class="win-btn px-1.5 text-xs leading-tight">□</span>
+              <span class="win-btn px-1.5 text-xs leading-tight">✕</span>
+            </div>
+          </div>
+
+          <div class="p-4 sm:p-6 space-y-5">
+            <!-- Hero Header -->
+            <div class="flex flex-col sm:flex-row items-center gap-4 bg-[#0a246a] text-white p-4 border-2 border-[#111827] shadow-[3px_3px_0_rgba(0,0,0,0.3)]">
+              ${getMascotSVG(82)}
+              <div class="text-center sm:text-left">
+                <div class="inline-block bg-[#ffd93d] text-[#111827] text-[10px] font-black px-2 py-0.5 uppercase tracking-wider mb-1">
+                  3–10 игроков • 3 раунда
+                </div>
+                <h1 class="text-3xl sm:text-4xl font-black tracking-tight leading-none">СОБЕС!</h1>
+                <p class="text-xs sm:text-sm text-blue-100 mt-1.5">
+                  Собери самый абсурдный ответ на собеседовании, нарезав чужие слова!
+                  Чем чаще берут твои слова, тем больше у тебя очков.
+                </p>
+              </div>
+            </div>
+
+            <!-- Action Cards -->
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <!-- Host Game -->
+              <div class="win-inset p-4 flex flex-col justify-between bg-[#f8f7f2]">
+                <div>
+                  <h2 class="font-black text-base mb-1 flex items-center gap-1.5">🖥️ Создать игру (Хост)</h2>
+                  <p class="text-xs text-gray-600 mb-3">
+                    Оставь эту вкладку открытой на общем экране. Каждый игрок, включая ведущего, сканирует <b>QR-код</b> с телефона.
+                  </p>
+                </div>
+                <div class="space-y-2">
+                  <button id="btn-create-host" class="win-btn win-btn-primary w-full py-2.5 px-3 text-sm sm:text-base">
+                    Создать комнату с QR-кодом
+                  </button>
+                  <button id="btn-start-demo" class="win-btn win-btn-green w-full py-2 px-3 text-xs sm:text-sm">
+                    ▶ Быстрый тест с ботами (1 игрок)
+                  </button>
+                </div>
+              </div>
+
+              <!-- Join Game -->
+              <div class="win-inset p-4 flex flex-col justify-between bg-[#f8f7f2]">
+                <div>
+                  <h2 class="font-black text-base mb-1 flex items-center gap-1.5">📱 Войти как игрок</h2>
+                  <div class="space-y-2 mt-2">
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-700 mb-0.5">Код комнаты (4 символа)</label>
+                      <input id="input-join-code" type="text" maxlength="4" placeholder="ABCD" value="${escapeHtml(codeVal)}"
+                        class="win-inset w-full px-2.5 py-2 mono font-black uppercase text-center tracking-widest text-base outline-none" />
+                    </div>
+                    <div>
+                      <label class="block text-[11px] font-bold text-gray-700 mb-0.5">Твоё имя</label>
+                      <input id="input-join-name" type="text" maxlength="18" placeholder="Например: Саша" value="${escapeHtml(nameVal)}"
+                        class="win-inset w-full px-2.5 py-2 font-semibold text-sm outline-none" />
+                    </div>
+                  </div>
+                </div>
+                <button id="btn-join-game" class="win-btn win-btn-blue w-full py-2.5 px-3 mt-3 text-sm sm:text-base">
+                  Войти в комнату
+                </button>
+              </div>
+            </div>
+
+            <!-- Rules Summary Strip -->
+            <div class="win-inset bg-[#fffbeb] p-3 text-xs text-gray-800 space-y-1">
+              <div class="font-black text-[#0a246a] uppercase tracking-wide">Как играть</div>
+              <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1">
+                <div class="bg-white border border-gray-300 p-2">
+                  <b>Раунд 1:</b> 3 вопроса (мин. 5 слов) → 2 ответа на собеседование из чужих слов. Голосование попарно.
+                </div>
+                <div class="bg-white border border-gray-300 p-2">
+                  <b>Раунд 2:</b> 2 офисные ситуации → 2 сложных вопроса из слов других игроков. Ставки выше!
+                </div>
+                <div class="bg-white border border-gray-300 p-2">
+                  <b>Раунд 3:</b> 1 вопрос → личное заявление из 2 частей («Я хочу» / «Я могу» и т.д.). Дуэли и тройки.
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderHostView() {
+    const g = appState.game;
+    if (g.phase === 'lobby') return renderHostLobby();
+    if (g.phase === 'voting') return renderVotingView(true);
+    if (g.phase === 'round_results') return renderRoundResults(true);
+    if (g.phase === 'final_results') return renderFinalResults(true);
+
+    // During icebreaker / response:
+    // If local demo mode, show the player's own interactive controller PLUS a compact status bar of bots!
+    if (appState.isLocalDemo) {
+      return `
+        <div class="space-y-3">
+          ${renderStatusStrip()}
+          ${g.phase === 'icebreaker' ? renderIcebreakerComposer() : renderResponseComposer()}
+          <div class="flex justify-end">
+            <button id="btn-host-skip" class="win-btn px-3 py-1.5 text-xs">
+              ⏭ Пропустить этап (хост)
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    // Real P2P Host TV Screen during writing phases
+    const cfg = ROUND_CONFIG[g.round];
+    return `
+      <div class="win-window pop-in">
+        <div class="win-titlebar">
+          <span>🖥️ ${cfg.title} • Комната ${escapeHtml(appState.roomCode)}</span>
+          ${g.timeLeft > 0 ? `<span class="bg-[#ffd93d] text-[#111] px-2 py-0.5 mono font-black text-xs" data-clock>${g.timeLeft}с</span>` : ''}
+        </div>
+        <div class="p-6 text-center space-y-5">
+          ${getMascotSVG(74)}
+          <h2 class="text-2xl sm:text-3xl font-black text-[#0a246a]">
+            ${g.phase === 'icebreaker' ? 'Игроки отвечают на вопросы...' : 'Игроки собирают ответы из чужих слов!'}
+          </h2>
+          <p class="text-sm text-gray-700 max-w-lg mx-auto">
+            ${g.phase === 'icebreaker'
+              ? `Минимум ${cfg.minWords} слов на ответ! Чем длиннее текст, тем смешнее банк слов.`
+              : (cfg.isFinal ? `Финал! Составьте личное заявление: «${g.statementPair?.a} ...» и «${g.statementPair?.b} ...»` : 'Используйте слова всех авторов, чтобы получить Радужный Бонус!')}
+          </p>
+
+          <div class="flex flex-wrap justify-center gap-3 pt-2">
+            ${g.players.map(p => {
+              const done = g.phase === 'icebreaker'
+                ? (g.icebreakerAnswers[p.id] || []).length >= cfg.icebreakerCount
+                : (g.responses[p.id] || []).length >= cfg.interviewCount;
+              const col = AVATAR_COLORS[p.colorIdx % AVATAR_COLORS.length];
+              return `
+                <div class="win-inset px-4 py-3 flex items-center gap-2.5 min-w-[140px]" style="background:${done ? '#d1fae5' : '#ffffff'}; border-color:${done ? '#10b981' : '#808080'}">
+                  <span class="text-2xl">${p.emoji}</span>
+                  <div class="text-left">
+                    <div class="font-extrabold text-sm">${escapeHtml(p.name)}</div>
+                    <div class="text-[11px] font-bold ${done ? 'text-green-700' : 'text-gray-500'}">
+                      ${done ? '✓ Готово!' : 'Пишет...'}
+                    </div>
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="pt-4">
+            <button id="btn-host-skip" class="win-btn px-4 py-2 text-xs">
+              ⏭ Принудительно завершить этап
+            </button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderHostLobby() {
+    const g = appState.game;
+    const baseUrl = window.location.href.split('?')[0].split('#')[0];
+    const joinUrl = `${baseUrl}?room=${appState.roomCode}`;
+
+    return `
+      <div class="win-window pop-in">
+        <div class="win-titlebar">
+          <span>🏢 ЛОББИ — Комната: <span class="mono">${escapeHtml(appState.roomCode)}</span></span>
+          <button id="btn-back-menu" class="win-btn px-2 py-0.5 text-xs">← Выход</button>
+        </div>
+
+        <div class="p-4 sm:p-6 grid grid-cols-1 md:grid-cols-12 gap-5">
+          <!-- Left: QR + Room Code -->
+          <div class="md:col-span-5 space-y-3">
+            <div class="win-inset p-4 text-center bg-white">
+              ${appState.isLocalDemo ? `
+                <div class="py-4 space-y-2">
+                  ${getMascotSVG(80)}
+                  <div class="font-black text-lg text-[#0a246a]">Локальный демо-режим</div>
+                  <p class="text-xs text-gray-600">
+                    Можно сразу начать игру с ботами и протестировать все 3 раунда!
+                  </p>
+                </div>
+              ` : `
+                <div class="text-xs font-bold text-gray-600 uppercase">Сканируйте с телефона</div>
+                <div id="qr-container" class="my-3 min-h-[168px] flex items-center justify-center"></div>
+                <div class="text-[11px] font-bold text-gray-500">КОД КОМНАТЫ</div>
+                <div class="mono text-4xl font-black tracking-widest text-[#0a246a] my-1">${escapeHtml(appState.roomCode)}</div>
+                <div class="text-[11px] mb-2">
+                  ${appState.peerStatus === 'connecting' ? '<span class="text-amber-700 font-bold">⏳ Подключение к P2P сети...</span>' : ''}
+                  ${appState.peerStatus === 'ready' ? '<span class="text-green-700 font-bold">● P2P готов — ждём игроков</span>' : ''}
+                  ${appState.peerStatus === 'error' ? `<span class="text-red-700 font-bold">${escapeHtml(appState.peerError)}</span>` : ''}
+                </div>
+                <button id="btn-copy-link" class="win-btn w-full py-1.5 text-xs" data-url="${escapeHtml(joinUrl)}">
+                  📋 Скопировать ссылку для друзей
+                </button>
+              `}
+            </div>
+
+            <!-- Settings -->
+            <div class="win-inset p-3 bg-[#f8f7f2] space-y-2">
+              <div class="text-xs font-black text-[#0a246a]">Настройки таймера</div>
+              <div class="flex flex-wrap gap-1.5">
+                ${[60, 90, 120, 0].map(t => `
+                  <button class="win-btn px-2.5 py-1 text-xs ${appState.timerSeconds === t ? 'win-btn-primary' : ''}" data-timer="${t}">
+                    ${t === 0 ? 'Без таймера' : `${t} сек`}
+                  </button>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Players List -->
+          <div class="md:col-span-7 flex flex-col justify-between space-y-4">
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <h2 class="font-black text-lg text-[#0a246a]">Кандидаты (${g.players.length}/10)</h2>
+                <button id="btn-add-bot" class="win-btn px-3 py-1 text-xs">
+                  + Добавить бота
+                </button>
+              </div>
+              <div class="win-inset bg-white p-3 min-h-[210px] grid grid-cols-1 sm:grid-cols-2 gap-2 content-start">
+                ${g.players.length === 0 ? `
+                  <div class="col-span-full text-center text-gray-500 text-sm py-12">
+                    Пока никого нет... Отсканируйте QR-код или нажмите <b>«+ Добавить бота»</b>!
+                  </div>
+                ` : g.players.map(p => {
+                  const col = AVATAR_COLORS[p.colorIdx % AVATAR_COLORS.length];
+                  return `
+                    <div class="flex items-center justify-between p-2 border-2" style="background:${col.bg}; border-color:${col.border}; color:${col.text}">
+                      <div class="flex items-center gap-2 min-w-0">
+                        <span class="text-2xl">${p.emoji}</span>
+                        <div class="min-w-0">
+                          <div class="font-black text-sm truncate">${escapeHtml(p.name)}</div>
+                          <div class="text-[10px] font-bold opacity-80">${p.isBot ? 'Бот' : (p.isHostLocal ? 'Вы (хост)' : 'Игрок P2P')}</div>
+                        </div>
+                      </div>
+                      <button ${p.isHostLocal?"hidden":""} class="win-btn px-1.5 py-0.5 text-[10px]" data-kick="${escapeHtml(p.id)}" title="Удалить">✕</button>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+
+            <div class="space-y-2">
+              <button id="btn-start-game" class="win-btn win-btn-green w-full py-3.5 text-lg font-black" ${g.players.length < 3 ? 'disabled' : ''}>
+                ${g.players.length < 3 ? `Нужно ещё ${3 - g.players.length} игрока (или бота)` : '🚀 НАЧАТЬ СОБЕСЕДОВАНИЕ!'}
+              </button>
+              <div class="text-[11px] text-gray-600 text-center">
+                Совет: на GitHub Pages игроки подключаются с телефонов по P2P WebRTC напрямую к вашему экрану.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderClientView() {
+    if (appState.peerStatus !== 'ready') {
+      return `
+        <div class="win-window max-w-md mx-auto mt-10 p-6 text-center space-y-4">
+          ${getMascotSVG(64)}
+          <div class="font-black text-xl text-[#0a246a]">
+            ${appState.peerStatus === 'connecting' ? `Подключаемся к комнате ${escapeHtml(appState.roomCode)}...` : 'Не удалось подключиться'}
+          </div>
+          ${appState.peerError ? `<div class="win-inset p-3 text-xs text-red-700 bg-red-50">${escapeHtml(appState.peerError)}</div>` : ''}
+          ${appState.peerStatus==='error'?'<button id="retry" class="win-btn win-btn-green p-3">Подключиться снова</button>':''}
+          <button id="btn-back-menu" class="win-btn px-4 py-2 text-sm">← На главную</button>
+        </div>
+      `;
+    }
+
+    const g = appState.game;
+    if (g.phase === 'lobby') {
+      return `
+        <div class="win-window max-w-md mx-auto mt-8 pop-in">
+          <div class="win-titlebar"><span>📱 Комната ${escapeHtml(appState.roomCode)}</span></div>
+          <div class="p-6 text-center space-y-4">
+            ${getMascotSVG(74)}
+            <div class="font-black text-2xl text-[#0a246a]">Привет, ${escapeHtml(appState.myName)}!</div>
+            <p class="text-sm text-gray-700">Ты в приёмной. Ждём, пока хост начнёт собеседование...</p>
+            <div class="flex flex-wrap justify-center gap-1.5 pt-2">
+              ${g.players.map(p => `<span class="px-2 py-1 text-xs font-bold border border-gray-400 bg-white">${p.emoji} ${escapeHtml(p.name)}</span>`).join('')}
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    if (g.phase === 'icebreaker') return renderIcebreakerComposer();
+    if (g.phase === 'response') return renderResponseComposer();
+    if (g.phase === 'voting') return renderVotingView(false);
+    if (g.phase === 'round_results') return renderRoundResults(false);
+    return renderFinalResults(false);
+  }
+
+  function renderStatusStrip() {
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    return `
+      <div class="win-window px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="font-black text-[#0a246a]">${cfg.title}</div>
+        <div class="flex items-center gap-2 flex-wrap">
+          ${g.players.map(p => {
+            const done = g.phase === 'icebreaker'
+              ? (g.icebreakerAnswers[p.id] || []).length >= cfg.icebreakerCount
+              : (g.responses[p.id] || []).length >= cfg.interviewCount;
+            return `<span class="px-2 py-0.5 font-bold border ${done ? 'bg-green-200 border-green-700' : 'bg-white border-gray-400'}">${p.emoji} ${escapeHtml(p.name.split(' ')[0])} ${done ? '✓' : '…'}</span>`;
+          }).join('')}
+          ${g.timeLeft > 0 ? `<span class="bg-[#ffd93d] text-[#111] px-2 py-0.5 mono font-black" data-clock>${g.timeLeft}с</span>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderIcebreakerComposer() {
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    const prompts = g.icebreakerPrompts[appState.myPlayerId] || [];
+    const doneCount = appState.mode === 'client'
+      ? (appState._clientMeta?.myIceAnswersCount ?? appState.ui.iceIdx)
+      : (g.icebreakerAnswers[appState.myPlayerId] || []).length;
+
+    if (doneCount >= cfg.icebreakerCount) {
+      return `
+        <div class="win-window max-w-lg mx-auto mt-4 p-6 text-center space-y-3 pop-in">
+          <div class="text-5xl">✅</div>
+          <h2 class="font-black text-2xl text-[#0a246a]">Слова собраны!</h2>
+          <p class="text-sm text-gray-700">Ждём остальных кандидатов, чтобы нарезать ваши ответы на карточки...</p>
+        </div>
+      `;
+    }
+
+    const currentPrompt = prompts[doneCount] || 'Расскажи что-нибудь смешное!';
+    const wc = countWords(appState.ui.iceDraft);
+    const ok = wc >= cfg.minWords;
+
+    return `
+      <div class="win-window max-w-2xl mx-auto pop-in">
+        <div class="win-titlebar">
+          <span>✍️ ${cfg.title} — Сбор слов (${doneCount + 1}/${cfg.icebreakerCount})</span>
+          ${g.timeLeft > 0 ? `<span class="bg-[#ffd93d] text-[#111] px-2 py-0.5 mono font-black text-xs" data-clock>${g.timeLeft}с</span>` : ''}
+        </div>
+        <div class="p-4 sm:p-6 space-y-4">
+          <div class="bg-[#0a246a] text-white p-4 border-2 border-[#111827]">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-[#ffd93d] mb-1">
+              Вопрос ${doneCount + 1} из ${cfg.icebreakerCount} — отвечай длиннее!
+            </div>
+            <div class="text-lg sm:text-xl font-black leading-snug">${escapeHtml(currentPrompt)}</div>
+          </div>
+
+          <div class="space-y-2">
+            <textarea id="ice-input" maxlength="400" rows="4" placeholder="Напиши как можно больше смешных слов (минимум ${cfg.minWords})..."
+              class="win-inset w-full p-3 text-base font-semibold outline-none resize-none">${escapeHtml(appState.ui.iceDraft)}</textarea>
+            <div class="flex items-center justify-between text-xs font-bold">
+              <span class="${wc >= 10 ? 'text-green-700' : ok ? 'text-blue-700' : 'text-red-700'}">
+                Слов: <span id="ice-word-count">${wc}</span> / мин. ${cfg.minWords}
+                ${wc >= 10 ? '🔥 Отличный запас!' : ok ? '✓ Можно отправлять' : '(нужно ещё слов)'}
+              </span>
+              <span class="text-gray-500">За использование твоих слов дают +${cfg.royaltyPerWord} оч.!</span>
+            </div>
+          </div>
+
+          <button id="btn-submit-ice" class="win-btn win-btn-green w-full py-3 text-base font-black" ${ok ? '' : 'disabled'}>
+            Отправить ответ (${doneCount + 1}/${cfg.icebreakerCount})
+          </button>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderResponseComposer() {
+    const g = appState.game;
+    const cfg = ROUND_CONFIG[g.round];
+    const bank = getMyBank();
+    const isFinal = cfg.isFinal;
+
+    const doneCount = appState.mode === 'client'
+      ? (appState._clientMeta?.myResponsesCount ?? 0)
+      : (g.responses[appState.myPlayerId] || []).length;
+
+    if (doneCount >= cfg.interviewCount) {
+      return `
+        <div class="win-window max-w-lg mx-auto mt-4 p-6 text-center space-y-3 pop-in">
+          <div class="text-5xl">🎤</div>
+          <h2 class="font-black text-2xl text-[#0a246a]">Ответы отправлены!</h2>
+          <p class="text-sm text-gray-700">Скоро начнётся голосование. Готовьтесь смеяться!</p>
+        </div>
+      `;
+    }
+
+    if (appState.ui.bankOrder.length !== bank.length) {
+      appState.ui.bankOrder = bank.map(w => w.id);
+    }
+
+    const bankById = {};
+    bank.forEach(w => { bankById[w.id] = w; });
+    const orderedBank = appState.ui.bankOrder.map(id => bankById[id]).filter(Boolean);
+
+    const activeIds = getActiveWordIdsArray();
+    const otherUsedIds = isFinal
+      ? (appState.ui.activeSlot === 'A' ? appState.ui.selectedWordIdsB : appState.ui.selectedWordIdsA)
+      : [];
+    const usedSet = new Set([...activeIds, ...otherUsedIds]);
+
+    // Check Rainbow Bonus live!
+    const possibleAuthors = [...new Set(bank.map(w => w.authorId))];
+    const activeAuthors = new Set([...usedSet].map(id => bankById[id]?.authorId).filter(Boolean));
+    const isRainbow = possibleAuthors.length > 1 && activeAuthors.size >= possibleAuthors.length;
+
+    const myInterviews = g.interviewPrompts[appState.myPlayerId] || [];
+    const currentInterview = myInterviews[doneCount] || 'Почему вас стоит нанять?';
+
+    const renderTray = (ids, isActive = true) => {
+      if (ids.length === 0) {
+        return `<div class="text-gray-400 text-xs sm:text-sm italic py-2">Нажимай на слова ниже, чтобы собрать ответ...</div>`;
+      }
+      return ids.map((wid, idx) => {
+        const w = bankById[wid];
+        if (!w) return '';
+        const col = AVATAR_COLORS[w.colorIdx % AVATAR_COLORS.length];
+        const isSel = isActive && appState.ui.selectedChipInTrayIdx === idx;
+        return `
+          <span class="word-chip ${isSel ? 'selected-in-tray' : ''}" data-tray-idx="${idx}" data-tray-active="${isActive ? '1' : '0'}"
+            style="background:${col.chip}; color:${col.text}; border-color:${col.border};">
+            ${escapeHtml(w.text)}
+          </span>
+        `;
+      }).join('');
+    };
+
+    return `
+      <div class="win-window max-w-3xl mx-auto pop-in">
+        <div class="win-titlebar">
+          <span>🧩 ${cfg.title} — ${isFinal ? 'Личное заявление' : `Интервью (${doneCount + 1}/${cfg.interviewCount})`}</span>
+          ${g.timeLeft > 0 ? `<span class="bg-[#ffd93d] text-[#111] px-2 py-0.5 mono font-black text-xs" data-clock>${g.timeLeft}с</span>` : ''}
+        </div>
+
+        <div class="p-3 sm:p-5 space-y-3">
+          ${isFinal ? `
+            <div class="bg-[#0a246a] text-white p-3 border-2 border-[#111827] text-center">
+              <div class="text-[11px] font-bold uppercase text-[#ffd93d]">ФИНАЛ — составь обе части из чужих слов!</div>
+              <div class="text-base sm:text-lg font-black">«${escapeHtml(g.statementPair?.a)} ...» &amp; «${escapeHtml(g.statementPair?.b)} ...»</div>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <div class="p-2.5 border-2 cursor-pointer ${appState.ui.activeSlot === 'A' ? 'border-[#0a246a] bg-[#fef9c3]' : 'border-gray-400 bg-white'}" data-select-slot="A">
+                <div class="text-xs font-black text-[#0a246a] mb-1">1) ${escapeHtml(g.statementPair?.a)}...</div>
+                <div class="flex flex-wrap gap-1.5 min-h-[44px] items-center">
+                  ${renderTray(appState.ui.selectedWordIdsA, appState.ui.activeSlot === 'A')}
+                </div>
+              </div>
+              <div class="p-2.5 border-2 cursor-pointer ${appState.ui.activeSlot === 'B' ? 'border-[#0a246a] bg-[#fef9c3]' : 'border-gray-400 bg-white'}" data-select-slot="B">
+                <div class="text-xs font-black text-[#0a246a] mb-1">2) ${escapeHtml(g.statementPair?.b)}...</div>
+                <div class="flex flex-wrap gap-1.5 min-h-[44px] items-center">
+                  ${renderTray(appState.ui.selectedWordIdsB, appState.ui.activeSlot === 'B')}
+                </div>
+              </div>
+            </div>
+          ` : `
+            <div class="bg-[#0a246a] text-white p-3.5 border-2 border-[#111827]">
+              <div class="text-[11px] font-bold uppercase text-[#ffd93d] mb-0.5">Вопрос собеседования ${doneCount + 1}/${cfg.interviewCount}</div>
+              <div class="text-lg sm:text-xl font-black leading-snug">${escapeHtml(currentInterview)}</div>
+            </div>
+            <div class="win-inset bg-white p-3 min-h-[68px] flex flex-wrap gap-1.5 items-center">
+              ${renderTray(appState.ui.selectedWordIds, true)}
+            </div>
+          `}
+
+          <!-- Tray controls -->
+          <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap gap-1.5">
+              <button id="btn-move-left" class="win-btn px-2 py-1" ${appState.ui.selectedChipInTrayIdx === null ? 'disabled' : ''}>◀ Влево</button>
+              <button id="btn-move-right" class="win-btn px-2 py-1" ${appState.ui.selectedChipInTrayIdx === null ? 'disabled' : ''}>Вправо ▶</button>
+              <button id="btn-remove-sel" class="win-btn win-btn-danger px-2 py-1" ${appState.ui.selectedChipInTrayIdx === null ? 'disabled' : ''}>Убрать</button>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="px-2 py-1 font-black border border-gray-500 text-[11px] ${isRainbow ? 'rainbow-glow' : 'bg-white text-gray-600'}">
+                🌈 ${activeAuthors.size}/${possibleAuthors.length} авт. ${isRainbow ? `+${cfg.rainbowBonus}!` : ''}
+              </span>
+            </div>
+          </div>
+
+          <!-- Author color legend -->
+          <div class="flex flex-wrap gap-1.5 items-center text-[11px]">
+            <span class="font-bold text-gray-700">Чьи слова:</span>
+            ${possibleAuthors.map(aid => {
+              const sample = bank.find(w => w.authorId === aid);
+              if (!sample) return '';
+              const col = AVATAR_COLORS[sample.colorIdx % AVATAR_COLORS.length];
+              return `<span class="px-2 py-0.5 font-bold border" style="background:${col.chip}; color:${col.text}; border-color:${col.border};">${escapeHtml(sample.authorName)}</span>`;
+            }).join('')}
+          </div>
+
+          <!-- Word Bank -->
+          <div class="win-inset bg-[#f3f4f6] p-3 flex flex-wrap gap-2 max-h-[240px] overflow-y-auto">
+            ${orderedBank.map(w => {
+              const col = AVATAR_COLORS[w.colorIdx % AVATAR_COLORS.length];
+              const used = usedSet.has(w.id);
+              return `
+                <button type="button" class="word-chip ${used ? 'used' : ''}" data-bank-id="${escapeHtml(w.id)}"
+                  style="background:${col.chip}; color:${col.text}; border-color:${col.border};">
+                  ${escapeHtml(w.text)}
+                </button>
+              `;
+            }).join('')}
+          </div>
+
+          <!-- Helper buttons + Submit -->
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div class="flex flex-wrap gap-1.5">
+              <button id="btn-shuffle-bank" class="win-btn px-2.5 py-1.5 text-xs">🔀 Перемешать</button>
+              <button id="btn-sort-bank" class="win-btn px-2.5 py-1.5 text-xs">А-Я Сортировать</button>
+              <button id="btn-start-for-me" class="win-btn px-2.5 py-1.5 text-xs">✨ Начать за меня</button>
+              <button id="btn-clear-tray" class="win-btn px-2.5 py-1.5 text-xs">🗑 Очистить</button>
+            </div>
+            <button id="btn-submit-resp" class="win-btn win-btn-green px-5 py-2.5 text-sm sm:text-base font-black"
+              ${isFinal
+                ? (appState.ui.selectedWordIdsA.length > 0 && appState.ui.selectedWordIdsB.length > 0 ? '' : 'disabled')
+                : (appState.ui.selectedWordIds.length > 0 ? '' : 'disabled')}>
+              ✅ Отправить!
+            </button>
+          </div>
+          <div class="text-[11px] text-gray-600">
+            Подсказка: нажми на слово в своём ответе, чтобы выделить его и подвинуть влево/вправо или убрать.
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderVotingView(isHost) {
+    const g = appState.game;
+    const m = g.matchups[g.currentMatchupIdx];
+    if (!m) return `<div class="win-window p-6 text-center">Загрузка голосования...</div>`;
+
+    const myIsContender = m.contenders.some(c => c.playerId === appState.myPlayerId);
+    const canVote=(!isHost||appState.isLocalDemo)&&mayVote(m,appState.myPlayerId)&&!m.tallied&&appState.ui.hasVotedMatchupId!==m.id;
+    const voteCounts = {};
+    m.contenders.forEach(c => { voteCounts[c.playerId] = 0; });
+    Object.values(m.votes).forEach(tid => {
+      if (voteCounts[tid] !== undefined) voteCounts[tid] += 1;
+    });
+
+    const maxVotes = Math.max(0, ...Object.values(voteCounts));
+    const idxLabel = isHost ? `${g.currentMatchupIdx + 1}/${g.matchups.length}` : `${(appState._clientMeta?.matchupIdx || 0) + 1}/${appState._clientMeta?.matchupTotal || 1}`;
+
+    return `
+      <div class="win-window max-w-4xl mx-auto pop-in">
+        <div class="win-titlebar">
+          <span>🗳️ ГОЛОСОВАНИЕ — Матч ${idxLabel} (${ROUND_CONFIG[g.round].title})</span>
+          <span class="bg-[#ffd93d] text-[#111] px-2 py-0.5 text-xs font-black">
+            <span data-clock>${g.timeLeft?g.timeLeft+"с • ":""}</span> +${ROUND_CONFIG[g.round].votePoints} за голос
+          </span>
+        </div>
+
+        <div class="p-4 sm:p-6 space-y-5">
+          <div class="bg-[#0a246a] text-white p-4 text-center border-2 border-[#111827]">
+            <div class="text-[11px] uppercase font-bold text-[#ffd93d] tracking-wider">
+              ${m.isFinal ? 'ФИНАЛ' : 'ВОПРОС СОБЕСЕДОВАНИЯ'}
+            </div>
+            <div class="text-xl sm:text-2xl font-black mt-1">${escapeHtml(m.prompt)}</div>
+          </div>
+
+          <div class="grid grid-cols-1 ${m.contenders.length === 3 ? 'md:grid-cols-3' : 'sm:grid-cols-2'} gap-4">
+            ${m.contenders.map(c => {
+              const col = AVATAR_COLORS[c.colorIdx % AVATAR_COLORS.length];
+              const vCount = voteCounts[c.playerId] || 0;
+              const isWinner = m.tallied && vCount === maxVotes && maxVotes > 0;
+              return `
+                <div class="win-inset p-4 flex flex-col justify-between transition-all ${isWinner ? 'ring-4 ring-[#ffd93d] bg-[#fefce8]' : 'bg-white'}">
+                  <div class="space-y-2">
+                    ${m.tallied ? `
+                      <div class="flex items-center justify-between">
+                        <span class="px-2 py-0.5 text-xs font-black border" style="background:${col.chip}; color:${col.text}; border-color:${col.border};">
+                          ${c.emoji} ${escapeHtml(c.name)}
+                        </span>
+                        <span class="font-black text-sm ${isWinner ? 'text-amber-700' : 'text-gray-700'}">
+                          ${isWinner ? '🏆 ' : ''}${vCount} гол.
+                        </span>
+                      </div>
+                    ` : `
+                      <div class="flex items-center justify-between text-[11px] font-bold text-gray-500">
+                        <span>Анонимный кандидат</span>
+                        ${c.isRainbow ? '<span class="px-1.5 py-0.5 rainbow-glow text-[10px]">🌈 РАДУГА</span>' : ''}
+                      </div>
+                    `}
+
+                    ${m.isFinal ? `
+                      <div class="space-y-2 py-2">
+                        <div class="text-sm"><b class="text-[#0a246a]">${escapeHtml(m.statementA)}</b> «${escapeHtml(c.text)}»</div>
+                        <div class="text-sm"><b class="text-[#0a246a]">${escapeHtml(m.statementB)}</b> «${escapeHtml(c.textB || '')}»</div>
+                      </div>
+                    ` : `
+                      <div class="text-lg sm:text-xl font-black text-gray-900 py-3 leading-snug">
+                        «${escapeHtml(c.text)}»
+                      </div>
+                    `}
+                  </div>
+
+                  ${canVote && c.playerId!==appState.myPlayerId ? `
+                    <button class="win-btn win-btn-primary w-full py-2.5 text-sm font-black mt-3" data-vote-target="${escapeHtml(c.playerId)}" data-matchup-id="${escapeHtml(m.id)}">
+                      👍 Выбрать этот ответ!
+                    </button>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+            <div class="text-xs font-bold text-gray-700">
+              ${m.tallied
+                ? 'Голоса подсчитаны!'
+                : appState.ui.hasVotedMatchupId === m.id
+                  ? '✓ Твой голос учтён! Ждём остальных...'
+                  : myIsContender && !canVote
+                    ? 'Твой ответ участвует — ждём голосования остальных.'
+                    : `Проголосовало: ${Object.keys(m.votes).length}`}
+            </div>
+            ${isHost ? `
+              <div class="flex gap-2">
+                ${!m.tallied ? `<button id="btn-force-tally" class="win-btn px-3 py-1.5 text-xs">📊 Показать итоги</button>` : ''}
+                ${m.tallied ? `<button id="btn-next-matchup" class="win-btn win-btn-green px-4 py-2 text-sm font-black">Далее →</button>` : ''}
+              </div>
+            ` : ''}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRoundResults(isHost) {
+    const g = appState.game;
+    const sorted = g.players.slice().sort((a, b) => b.score - a.score);
+    return `
+      <div class="win-window max-w-2xl mx-auto pop-in">
+        <div class="win-titlebar"><span>📊 ИТОГИ РАУНДА ${g.round} из 3</span></div>
+        <div class="p-4 sm:p-6 space-y-4">
+          <div class="space-y-2">
+            ${sorted.map((p, i) => {
+              const col = AVATAR_COLORS[p.colorIdx % AVATAR_COLORS.length];
+              const d = g.lastRoundDeltas[p.id] || { votePts: 0, royaltyPts: 0, rainbowPts: 0 };
+              return `
+                <div class="win-inset p-3 flex items-center justify-between gap-3 bg-white">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="mono font-black text-lg w-6 text-center">${i + 1}</span>
+                    <span class="text-2xl">${p.emoji}</span>
+                    <div class="min-w-0">
+                      <div class="font-black text-base truncate">${escapeHtml(p.name)}</div>
+                      <div class="text-[11px] font-semibold text-gray-600">
+                        Голоса: +${d.votePts} • За слова: +${d.royaltyPts}${d.rainbowPts ? ` • 🌈 +${d.rainbowPts}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                  <div class="mono font-black text-xl text-[#0a246a]">${p.score}</div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          ${isHost ? `
+            <button id="btn-next-round" class="win-btn win-btn-green w-full py-3 text-base font-black">
+              ▶ Начать Раунд ${g.round + 1}!
+            </button>
+          ` : `<div class="text-center text-xs font-bold text-gray-600">Ждём, пока хост запустит следующий раунд...</div>`}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderFinalResults(isHost) {
+    const g = appState.game;
+    const sorted = g.players.slice().sort((a, b) => b.score - a.score);
+    const winner = sorted[0];
+    const topDonor = g.players.slice().sort((a, b) => b.royaltyTotal - a.royaltyTotal)[0];
+
+    return `
+      <div class="win-window max-w-2xl mx-auto pop-in">
+        <div class="win-titlebar"><span>🏆 ФИНАЛ — РЕЗУЛЬТАТЫ СОБЕСЕДОВАНИЯ</span></div>
+        <div class="p-5 sm:p-6 text-center space-y-5">
+          ${winner ? `
+            <div class="bg-[#0a246a] text-white p-5 border-2 border-[#111827] space-y-2">
+              <div class="text-xs font-black uppercase tracking-widest text-[#ffd93d]">🎉 ПОЗДРАВЛЯЕМ! ВЫ НАНЯТЫ! 🎉</div>
+              <div class="text-5xl">${winner.emoji}</div>
+              <div class="text-3xl font-black">${sorted.filter(p=>p.score===winner.score).map(p=>escapeHtml(p.name)).join(' • ')}</div>
+              <div class="mono text-2xl font-black text-[#34d399]">${winner.score} оч.</div>
+            </div>
+          ` : ''}
+
+          ${topDonor && topDonor.royaltyTotal > 0 ? `
+            <div class="win-inset bg-[#fffbeb] p-3 text-xs sm:text-sm font-bold">
+              📚 Главный донор слов: <b>${topDonor.emoji} ${escapeHtml(topDonor.name)}</b> (заработал ${topDonor.royaltyTotal} оч. на чужих шутках!)
+            </div>
+          ` : ''}
+
+          <div class="space-y-2 text-left">
+            ${sorted.map((p, i) => `
+              <div class="win-inset px-3 py-2 flex items-center justify-between bg-white">
+                <div class="flex items-center gap-2">
+                  <span class="mono font-black w-6">${i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1}</span>
+                  <span>${p.emoji}</span>
+                  <span class="font-bold text-sm">${escapeHtml(p.name)}</span>
+                </div>
+                <span class="mono font-black text-base text-[#0a246a]">${p.score}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="flex flex-wrap gap-2 justify-center pt-2">
+            ${isHost ? `<button id="btn-play-again" class="win-btn win-btn-green px-6 py-2.5 text-sm font-black">🔁 Сыграть ещё раз</button>` : ''}
+            <button id="btn-back-menu" class="win-btn px-4 py-2.5 text-sm font-bold">На главную</button>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  // =========================================================================
+  // 10. EVENT BINDING
+  // =========================================================================
+  function bindHandlers() {
+    const q = (id) => document.getElementById(id);
+
+    // Top-level taskbar
+    const btnHome = q('btn-home-nav');
+    if (btnHome) btnHome.onclick = () => {
+      if(appState.mode==='host'&&appState.game.phase!=='final_results'&&!confirm('Закрыть комнату и завершить игру?'))return;
+      SFX.click();
+      destroyPeer();
+      clearInterval(timerInterval);
+      clearTimeout(botActionTimeout);
+      appState.mode = 'landing';
+      render();
+    };
+
+    const btnMute = q('btn-mute');
+    if (btnMute) btnMute.onclick = () => {
+      isMuted = !isMuted;
+      btnMute.textContent = isMuted ? '🔇 Без звука' : '🔊 Звук';
+    };
+
+    // Landing
+    const btnHost = q('btn-create-host');
+    if (btnHost) btnHost.onclick = () => { SFX.click(); startHostP2P(); };
+
+    const btnDemo = q('btn-start-demo');
+    if (btnDemo) btnDemo.onclick = () => { SFX.click(); startLocalDemo(); };
+
+    const inCode = q('input-join-code');
+    if (inCode) inCode.oninput = (e) => { appState.ui.joinCodeInput = e.target.value.toUpperCase(); };
+
+    const inName = q('input-join-name');
+    if (inName) inName.oninput = (e) => { appState.ui.joinNameInput = e.target.value; };
+
+    const btnJoin = q('btn-join-game');
+    if (btnJoin) btnJoin.onclick = () => {
+      SFX.click();
+      const c = (q('input-join-code')?.value || '').trim();
+      const n = (q('input-join-name')?.value || '').trim();
+      joinRoomP2P(c, n);
+    };
+
+    // Lobby
+    if(q('retry'))q('retry').onclick=()=>joinRoomP2P(appState.roomCode,appState.myName);
+    const btnBack = q('btn-back-menu');
+    if (btnBack) btnBack.onclick = () => {
+      SFX.click();
+      destroyPeer();
+      clearInterval(timerInterval);
+      appState.mode = 'landing';
+      render();
+    };
+
+    const btnCopy = q('btn-copy-link');
+    if (btnCopy) btnCopy.onclick = () => { SFX.click(); copyText(btnCopy.dataset.url || window.location.href); };
+
+    const btnAddBot = q('btn-add-bot');
+    if (btnAddBot) btnAddBot.onclick = () => addBotPlayer();
+
+    document.querySelectorAll('[data-timer]').forEach(el => {
+      el.onclick = () => {
+        appState.timerSeconds = Number(el.dataset.timer);
+        SFX.click();
+        render();
+      };
+    });
+
+    document.querySelectorAll('[data-kick]').forEach(el => {
+      el.onclick = () => {
+        const kid = el.dataset.kick;
+        const kicked=appState.game.players.find(p=>p.id===kid);
+        if(kicked?.isHostLocal)return;
+        clientConns[kicked?.connId]?.close();
+        appState.game.players = appState.game.players.filter(p => p.id !== kid);
+        SFX.chipRemove();
+        broadcastState();
+      };
+    });
+
+    const btnStart = q('btn-start-game');
+    if (btnStart) btnStart.onclick = () => startRound(1);
+
+    // Host skip
+    const btnSkip = q('btn-host-skip');
+    if (btnSkip) btnSkip.onclick = () => {
+      SFX.click();
+      if (appState.game.phase === 'icebreaker') forceFinishIcebreakers();
+      else if (appState.game.phase === 'response') forceFinishResponses();
+    };
+
+    // Icebreaker
+    const iceInput = q('ice-input');
+    if (iceInput) {
+      iceInput.oninput = (e) => {
+        appState.ui.iceDraft = e.target.value;
+        const wc = countWords(appState.ui.iceDraft);
+        const wcEl = q('ice-word-count');
+        if (wcEl) wcEl.textContent = String(wc);
+        const sub = q('btn-submit-ice');
+        if (sub) sub.disabled = wc < ROUND_CONFIG[appState.game.round].minWords;
+      };
+    }
+
+    const btnSubIce = q('btn-submit-ice');
+    if (btnSubIce) btnSubIce.onclick = () => {
+      const text = appState.ui.iceDraft.trim();
+      if (countWords(text) < ROUND_CONFIG[appState.game.round].minWords) {
+        SFX.error();
+        return;
+      }
+      SFX.submit();
+      appState.ui.iceDraft = '';
+      sendToHost({
+        type: 'SUBMIT_ICEBREAKER',
+        playerId: appState.myPlayerId,
+        text,
+      });
+    };
+
+    // Response Composer
+    document.querySelectorAll('[data-select-slot]').forEach(el => {
+      el.onclick = () => {
+        appState.ui.activeSlot = el.dataset.selectSlot;
+        appState.ui.selectedChipInTrayIdx = null;
+        SFX.click();
+        render();
+      };
+    });
+
+    document.querySelectorAll('[data-bank-id]').forEach(el => {
+      el.onclick = () => addWordToTray(el.dataset.bankId);
+    });
+
+    document.querySelectorAll('[data-tray-idx]').forEach(el => {
+      el.onclick = (e) => {
+        e.stopPropagation();
+        if (el.dataset.trayActive !== '1') return;
+        const idx = Number(el.dataset.trayIdx);
+        if (appState.ui.selectedChipInTrayIdx === idx) {
+          removeWordFromTray(idx);
+        } else {
+          appState.ui.selectedChipInTrayIdx = idx;
+          SFX.click();
+          render();
+        }
+      };
+    });
+
+    const btnLeft = q('btn-move-left');
+    if (btnLeft) btnLeft.onclick = () => moveTrayWord(-1);
+    const btnRight = q('btn-move-right');
+    if (btnRight) btnRight.onclick = () => moveTrayWord(1);
+    const btnRem = q('btn-remove-sel');
+    if (btnRem) btnRem.onclick = () => removeWordFromTray(appState.ui.selectedChipInTrayIdx);
+
+    const btnShuf = q('btn-shuffle-bank');
+    if (btnShuf) btnShuf.onclick = () => shuffleBank();
+    const btnSort = q('btn-sort-bank');
+    if (btnSort) btnSort.onclick = () => sortBank();
+    const btnStartMe = q('btn-start-for-me');
+    if (btnStartMe) btnStartMe.onclick = () => startForMe();
+    const btnClear = q('btn-clear-tray');
+    if (btnClear) btnClear.onclick = () => clearTray();
+
+    const btnSubResp = q('btn-submit-resp');
+    if (btnSubResp) btnSubResp.onclick = () => {
+      const bank = getMyBank();
+      const byId = {};
+      bank.forEach(w => { byId[w.id] = w; });
+
+      const buildObj = (ids) => ({
+        text: ids.map(id => byId[id]?.text || '').join(' '),
+        wordIds: ids.slice(),
+        usedAuthors: [...new Set(ids.map(id => byId[id]?.authorId).filter(Boolean))],
+      });
+
+      SFX.submit();
+      if (appState.game.round === 3) {
+        sendToHost({
+          type: 'SUBMIT_FINAL_RESPONSE',
+          playerId: appState.myPlayerId,
+          partA: buildObj(appState.ui.selectedWordIdsA),
+          partB: buildObj(appState.ui.selectedWordIdsB),
+        });
+        appState.ui.selectedWordIdsA = [];
+        appState.ui.selectedWordIdsB = [];
+      } else {
+        sendToHost({
+          type: 'SUBMIT_RESPONSE',
+          playerId: appState.myPlayerId,
+          responseObj: buildObj(appState.ui.selectedWordIds),
+        });
+        appState.ui.selectedWordIds = [];
+        appState.ui.selectedChipInTrayIdx = null;
+      }
+      render();
+    };
+
+    // Voting
+    document.querySelectorAll('[data-vote-target]').forEach(el => {
+      el.onclick = () => {
+        const targetPlayerId = el.dataset.voteTarget;
+        const matchupId = el.dataset.matchupId;
+        appState.ui.hasVotedMatchupId = matchupId;
+        SFX.vote();
+        sendToHost({
+          type: 'CAST_VOTE',
+          matchupId,
+          voterId: appState.myPlayerId,
+          targetPlayerId,
+        });
+        render();
+      };
+    });
+
+    const btnForceTally = q('btn-force-tally');
+    if (btnForceTally) btnForceTally.onclick = () => tallyCurrentMatchup();
+
+    const btnNextMatch = q('btn-next-matchup');
+    if (btnNextMatch) btnNextMatch.onclick = () => nextMatchupOrResults();
+
+    const btnNextRound = q('btn-next-round');
+    if (btnNextRound) btnNextRound.onclick = () => startRound(appState.game.round + 1);
+
+    const btnPlayAgain = q('btn-play-again');
+    if (btnPlayAgain) btnPlayAgain.onclick = () => {
+      appState.game.players.forEach(p => { p.score = 0; p.royaltyTotal = 0; });
+      startRound(1);
+    };
+  }
+
+  // Live taskbar clock
+  function updateClock() {
+    const el = document.getElementById('taskbar-clock');
+    if (!el) return;
+    const d = new Date();
+    el.textContent = d.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+  }
+  updateClock();
+  setInterval(updateClock, 30000);
+
+  // Initial render
+  window.addEventListener('DOMContentLoaded', () => {
+    render();
+  });
+})();
+</script>
+</body>
+</html>
