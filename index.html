@@ -824,7 +824,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
   const snapshotKey='sobes:session:v3';
   let leaving=false, storageWarning=false, retryTimer=0, retries=0, lastContact=0;
   let usingBackup=false, reconnecting=false, resumeDraft=null, hostAttempts=0;
-  const replyWait=5000;
+  const replyWait=10000;
   let queued=null, queuedSent=0,connectionUntil=0,probeUntil=0,probeBusy=false,probeMessage='',buttonTick;
   function waitForConnection(){
     connectionUntil=Date.now()+replyWait;
@@ -841,7 +841,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
         if(!btn.dataset.idleLabel)btn.dataset.idleLabel=btn.textContent;
         btn.disabled=true;
         btn.setAttribute('aria-busy','true');
-        btn.textContent=label+(seconds?' · '+seconds+' с':'…');
+        btn.textContent=label||btn.dataset.idleLabel;
         if(seconds)ticking=true;
       }else if(btn.dataset.idleLabel){
         btn.textContent=btn.dataset.idleLabel;
@@ -851,9 +851,9 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
       }
     }
     for(const id of ['retry','try-backup','restart-host','alternate']){
-      hold(document.getElementById(id),connectionUntil,false,'Подождите');
+      hold(document.getElementById(id),connectionUntil,false,'');
     }
-    hold(document.getElementById('check-turn'),probeUntil,probeBusy,probeBusy?'Проверяем':'Повтор через');
+    hold(document.getElementById('check-turn'),probeUntil,probeBusy,probeBusy?'Проверяем…':'');
     const report=document.getElementById('turn-report');
     if(report)report.textContent=probeMessage;
     if(queued&&appState.mode==='client'&&appState.peerStatus==='ready'&&stepOf(appState._clientMeta)===queued.step){
@@ -862,11 +862,11 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
       document.querySelectorAll('.ph-compose button').forEach(btn=>btn.disabled=true);
       for(const btn of document.querySelectorAll('#btn-submit-ice,#btn-submit-resp,[data-vote-target]')){
         const chosen=!btn.dataset.voteTarget||btn.dataset.voteTarget===queued.msg.targetPlayerId;
-        if(chosen)hold(btn,queuedSent+replyWait,true,'Ждём ведущего');
+        if(chosen)hold(btn,0,true,'Отправлено');
         else btn.disabled=true;
       }
     }
-    if(ticking)buttonTick=setTimeout(updatePendingButtons,200);
+    if(ticking)buttonTick=setTimeout(updatePendingButtons,Math.max(1,Math.min(...[connectionUntil,probeUntil].filter(t=>t>now))-now));
   }
   function connectOnce(action){
     if(Date.now()<connectionUntil)return;
@@ -928,7 +928,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     clearInterval(timerInterval);
     clearTimeout(botActionTimeout);
     g.remainingMs=g.deadline?Math.max(1,restored?(g.remainingMs??g.timeLeft*1000):g.deadline-Date.now()):0;
-    g.timeLeft=Math.ceil(g.remainingMs/1000);
+    g.timeLeft=g.grace?0:Math.ceil(g.remainingMs/1000);
     g.deadline=0;
     g.paused=reason;
   }
@@ -946,6 +946,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     const actions={icebreaker:forceFinishIcebreakers,response:forceFinishResponses,voting:tallyCurrentMatchup};
     const expire=actions[g.phase];
     if(!expire || (g.phase==='voting'&&g.matchups[g.currentMatchupIdx]?.tallied))return;
+    if(g.grace){armGrace(g,expire);return}
     if(g.deadline&&Date.now()>=g.deadline){expire();return}
     const left=g.deadline?Math.ceil((g.deadline-Date.now())/1000):0;
     startPhaseTimer(left,expire,g.deadline);
@@ -1031,11 +1032,13 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     if(queued.step!==stepOf(p)||p.currentMatchup?.tallied||p.currentMatchup?.votes[appState.myPlayerId]){
       queued=null;return;
     }
-    resendQueued();
+    const correction=p.grace&&!p.paused&&!queued.graceSent;
+    if(correction)queued.graceSent=true;
+    resendQueued(correction);
   }
-  function resendQueued(){
+  function resendQueued(correction=false){
     if(appState.game.paused||!queued||!hostConn?.open)return;
-    if(Date.now()-queuedSent<replyWait)return;
+    if(!correction&&Date.now()-queuedSent<replyWait)return;
     queuedSent=queued.sentAt=Date.now();
     updatePendingButtons();saveTab();
     try{hostConn.send(queued.msg)}catch{reconnectClient('Нет подтверждения от ведущего.')}
@@ -1772,7 +1775,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
       return;
     }
     if(msg.type!=='JOIN'){
-      if(queued){showToast('Ждём подтверждения от ведущего');return}
+      if(queued)return;
       msg.gameId=appState._clientMeta?.gameId;
       queued={step:stepOf(appState._clientMeta),msg};
       queuedSent=queued.sentAt=Date.now();updatePendingButtons();saveTab();
@@ -1791,7 +1794,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
       roundTitle: cfg.title,
       minWords: cfg.minWords,
       isFinal: cfg.isFinal,
-      timeLeft: g.timeLeft,paused:!!g.paused,
+      timeLeft: g.timeLeft,paused:!!g.paused,grace:!!g.grace,
       players: g.players.map(p => ({
         id: p.id, name: p.name, colorIdx: p.colorIdx, emoji: p.emoji,
         score: p.score, royaltyTotal: p.royaltyTotal, isBot: p.isBot,
@@ -1893,7 +1896,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
       if(g.paused)refreshConfirmations();
       return;
     }
-    if(g.paused)return;
+    if(g.paused||(g.grace&&Date.now()>=g.deadline))return;
     if(data.round!==g.round || (data.gameId && data.gameId!==g.gameId))return;
     const cfg=ROUND_CONFIG[g.round];
     if(data.type==='SUBMIT_ICEBREAKER' && g.phase==='icebreaker'){
@@ -1963,7 +1966,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     const p = msg.payload;
     if(p.myIceAnswersCount>appState._clientMeta?.myIceAnswersCount)appState.ui.iceDraft='';
     if(p.myResponsesCount>appState._clientMeta?.myResponsesCount)resetLocalComposer();
-    const editing=!p.paused&&document.activeElement?.id==='ice-input' && p.phase==='icebreaker'
+    const editing=!p.grace&&!p.paused&&document.activeElement?.id==='ice-input' && p.phase==='icebreaker'
       && appState._clientMeta?.myIceAnswersCount===p.myIceAnswersCount;
     const prevPhase = appState.game.phase;
     const prevMatchupId = appState.game.matchups?.[0]?.id;
@@ -1971,6 +1974,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     appState.game.phase = p.phase;
     appState.game.round = p.round;
     appState.game.paused=!!p.paused;
+    appState.game.grace=!!p.grace;
     appState.game.timeLeft = p.timeLeft;
     appState.game.players = p.players;
     appState.game.icebreakerPrompts[appState.myPlayerId] = p.myPrompts;
@@ -2068,7 +2072,27 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     appState.game.timeLeft=seconds;
     document.querySelectorAll('[data-clock]').forEach(el=>el.textContent=seconds+'с');
   }
+  function missingRemote(g){
+    const cfg=ROUND_CONFIG[g.round],m=g.matchups[g.currentMatchupIdx];
+    return g.players.some(p=>{
+      if(p.isBot||p.isHostLocal)return false;
+      if(g.phase==='icebreaker')return (g.icebreakerAnswers[p.id]?.length||0)<cfg.icebreakerCount;
+      if(g.phase==='response')return (g.responses[p.id]?.length||0)<cfg.interviewCount;
+      return g.phase==='voting'&&m&&!m.tallied&&mayVote(m,p.id)&&!m.votes[p.id];
+    });
+  }
+  function armGrace(g,expire){
+    clearInterval(timerInterval);
+    const end=g.deadline;
+    g.timeLeft=0;
+    timerInterval=setTimeout(()=>{
+      if(g!==appState.game||!g.grace||g.paused||g.deadline!==end)return;
+      g.grace=false;
+      expire();
+    },Math.max(0,end-Date.now()));
+  }
   function startPhaseTimer(seconds, onExpire, restoredDeadline=0) {
+    appState.game.grace=false;
     const deadline=restoredDeadline||Date.now()+seconds*1000;
     appState.game.deadline=seconds?deadline:0;
     clearInterval(timerInterval);
@@ -2086,7 +2110,13 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
       }
       if (appState.game.timeLeft <= 0) {
         clearInterval(timerInterval);
-        onExpire();
+        const g=appState.game;
+        if(missingRemote(g)&&Date.now()<deadline+replyWait){
+          g.grace=true;
+          g.deadline=deadline+replyWait;
+          armGrace(g,onExpire);
+          broadcastState();
+        }else onExpire();
       }
     }, 1000);
   }
@@ -2291,7 +2321,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     clearInterval(timerInterval);
     const g = appState.game;
     const cfg = ROUND_CONFIG[g.round];
-    g.phase = 'voting';g.timeLeft=0;
+    g.phase = 'voting';g.timeLeft=0;g.grace=false;g.deadline=0;
     g.matchups = [];
     g.currentMatchupIdx = 0;
     appState.ui.hasVotedMatchupId = null;
@@ -2426,7 +2456,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     const g = appState.game;
     const m = g.matchups[g.currentMatchupIdx];
     if (!m || m.tallied) return;
-    clearInterval(timerInterval);g.deadline=0;g.timeLeft=0;m.tallied = true;
+    clearInterval(timerInterval);g.deadline=0;g.grace=false;g.timeLeft=0;m.tallied = true;
     const cfg = ROUND_CONFIG[g.round];
     Object.values(m.votes).forEach(targetId => {
       const p = g.players.find(pl => pl.id === targetId);
@@ -2750,6 +2780,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
   function renderHostView(){
     const g=appState.game, ice=g.phase==='icebreaker';
     if(g.phase==='lobby')return renderHostLobby();
+    if(g.grace)return '<section class="sheet stage" data-grace role="status"><h2>Время вышло</h2><p>Собираем последние ответы…</p></section>';
     if(g.phase==='voting')return renderVotingView(true);
     if(g.phase==='round_results')return renderRoundResults(true);
     if(g.phase==='final_results')return renderFinalResults(true);
@@ -2779,6 +2810,11 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
         <button id="btn-back-menu" class="win-btn">К выбору комнаты</button></section>`;
     }
     if(g.paused)return pauseView(false);
+    if(g.grace){
+      const p=appState._clientMeta,m=p.currentMatchup,cfg=ROUND_CONFIG[g.round];
+      const sent=queued||(m?m.votes[appState.myPlayerId]:g.phase==='icebreaker'?p.myIceAnswersCount>=cfg.icebreakerCount:p.myResponsesCount>=cfg.interviewCount);
+      return `<section class="sheet stage" data-grace role="status"><h2>${sent?'Отправлено':'Время вышло'}</h2></section>`;
+    }
     if(g.phase==='lobby')return `<section class="sheet stage"><span class="tag">Ты в игре</span>${getMascotSVG(105)}
       <h2>Привет, ${escapeHtml(appState.myName)}!</h2><p>Оставь вкладку открытой. Здесь появится первый вопрос, когда ведущий начнёт игру.</p>
       <div class="roster">${g.players.map(p=>`<div class="person"><span class="face">${p.emoji}</span><b>${escapeHtml(p.name)}</b></div>`).join('')}</div></section>`;
@@ -2910,7 +2946,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     const me=appState.myPlayerId;
     const screen=isHost&&!appState.isLocalDemo;
     const myVote=screen?null:m.votes[me];
-    const voted=!!myVote||appState.ui.hasVotedMatchupId===m.id;
+    const voted=!!myVote||appState.ui.hasVotedMatchupId===m.id||(!isHost&&queued?.msg.matchupId===m.id);
     const eligible=g.players.filter(p=>mayVote(m,p.id));
     const canVote=!screen&&!m.tallied&&!voted&&mayVote(m,me);
     const votes=Object.values(m.votes);
@@ -2921,7 +2957,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
     const total=isHost?g.matchups.length:appState._clientMeta.matchupTotal;
     const next=current<total?'Следующие ответы':m.isFinal?'Узнать победителя':'Итоги раунда';
     const status=m.tallied?'Голоса подсчитаны!':screen?'Голосуйте на телефонах':voted?
-      (myVote?'Твой голос учтён!':'Отправляем голос…'):canVote?'Выбери самый смешной ответ':'Твой ответ участвует. Сейчас выбирают другие.';
+      (myVote?'Твой голос учтён!':'Отправлено'):canVote?'Выбери самый смешной ответ':'Твой ответ участвует. Сейчас выбирают другие.';
     return `
       <section class="win-window vt-view">
         <header class="vt-ribbon">

@@ -112,13 +112,14 @@ async function closedTabs(browser,url){
     });
     assert(await p.isDisabled('#btn-submit-ice'));
     assert(await p.locator('#ice-input').evaluate(t=>t.readOnly));
-    await p.waitForTimeout(4250);
+    await p.waitForTimeout(9000);
+    assert.equal(await p.textContent('#btn-submit-ice'),'Отправлено');
     assert.equal(await p.evaluate(()=>window.syncProbe.sent.length),1);
     assert(await p.isDisabled('#btn-submit-ice'));
     await p.waitForFunction(()=>window.syncProbe.sent.length>=2);
-    assert(await p.evaluate(()=>window.syncProbe.sent[1]-window.syncProbe.sent[0]>=5000));
+    assert(await p.evaluate(()=>window.syncProbe.sent[1]-window.syncProbe.sent[0]>=10000));
     await p.evaluate(()=>{window.syncProbe.block=false;window.syncProbe.dropped=0});
-    console.log('20 taps sent one answer, blocked for 5s or more, TURN lock survived lobby redraw');
+    console.log('20 taps sent one answer, blocked for 10s or more, TURN lock survived lobby redraw');
     await p.getByText('Разминка 2/3',{exact:false}).first().waitFor();
     await p.fill('#ice-input',draft);
     assert(await p.isEnabled('#btn-submit-ice'));
@@ -181,10 +182,24 @@ async function closedTabs(browser,url){
     screen=await launch();
     screen.setDefaultTimeout(45000);
     h=await screen.newPage();
+    await h.clock.install();
     await h.goto(url);
     await h.click('[data-resume]');
     p=await mobile.newPage();
     await p.goto(url);
+    await p.evaluate(()=>{
+      const connect=Peer.prototype.connect;
+      Peer.prototype.connect=function(...args){
+        const channel=connect.apply(this,args);
+        const send=channel.send.bind(channel);
+        channel.send=msg=>{
+          if(msg.type==='SUBMIT_ICEBREAKER'&&msg.slot===2){
+            window.releaseAnswer=()=>send(msg);
+          }else return send(msg);
+        };
+        return channel;
+      };
+    });
     await p.tap('[data-resume]');
     await resumeGame(h,p);
     await p.waitForSelector('#ice-input');
@@ -194,6 +209,27 @@ async function closedTabs(browser,url){
     await p.tap('#btn-submit-ice');
     await p.getByText('Разминка 3/3',{exact:false}).first().waitFor();
     console.log('Chrome fully restarted with host profile and player tab reopened from home, same roster, next submission accepted');
+    async function expire(){
+      const left=await h.evaluate(()=>JSON.parse(sessionStorage.getItem('sobes:session:v3')).game.deadline-Date.now());
+      assert(left>0);
+      await h.clock.fastForward(left+300);
+      await h.waitForSelector('[data-grace]',{timeout:4000});
+    }
+    await p.fill('#ice-input',draft);
+    await p.tap('#btn-submit-ice');
+    await p.waitForFunction(()=>!!window.releaseAnswer);
+    await expire();
+    await p.waitForSelector('[data-grace]');
+    assert.equal(await p.innerText('[data-grace]'),'Отправлено');
+    await p.evaluate(()=>window.releaseAnswer());
+    await p.waitForSelector('.ph-compose',{timeout:5000});
+    assert(await h.evaluate(text=>Object.values(JSON.parse(sessionStorage.getItem('sobes:session:v3')).game.icebreakerAnswers).some(a=>a[2]===text),draft));
+    await expire();
+    await h.clock.fastForward(7000);
+    assert(await h.isVisible('[data-grace]'));
+    await h.clock.fastForward(3200);
+    await h.waitForSelector('.vt-view',{timeout:4000});
+    console.log('Late answer accepted immediately, missing answers timed out after ten seconds');
   }finally{await Promise.all([screen.close(),mobile.close(),stranger.close()]);fs.rmSync(profile,{recursive:true,force:true})}
 }
 
