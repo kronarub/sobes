@@ -21,7 +21,7 @@ const server=http.createServer((req,res)=>{
   try{
     await host.goto(url);
     await host.click('#btn-create-host');
-    await host.waitForSelector('#qr-container img, #qr-container canvas');
+    await host.waitForSelector('#qr-container img:visible, #qr-container canvas:visible');
     const link=await host.getAttribute('#btn-copy-link','data-url');
     console.log('QR created');
     await host.click('[data-timer="0"]');
