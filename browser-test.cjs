@@ -35,6 +35,9 @@ const server=http.createServer((req,res)=>{
     console.log('QR created');
     await host.click('[data-timer="0"]');
     for(let i=0;i<2;i++)await host.click('#btn-add-bot');
+    await host.click('#check-turn');
+    await host.waitForFunction(()=>/выдал|не ответил/.test(document.querySelector('#turn-report')?.textContent||''));
+    console.log('Relay check:',await host.innerText('#turn-report'));
     await phone.goto(link);
     await phone.fill('#input-join-name','Тест');
     await phone.tap('#btn-join-game');

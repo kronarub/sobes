@@ -18,6 +18,8 @@ jobs:
       - run: node test.cjs && node turn-test.mjs
       - if: github.ref == 'refs/heads/main'
         env:
+          METERED_APP: ${{ vars.METERED_APP }}
+          METERED_TURN_API_KEY: ${{ vars.METERED_TURN_API_KEY }}
           TURN_ENDPOINT: ${{ vars.TURN_ENDPOINT }}
         run: |
           sh bundle.sh
@@ -27,7 +29,10 @@ jobs:
           const fs=require('node:fs');
           const url=process.env.TURN_ENDPOINT || '';
           if(url && !/^https:\/\/[a-zA-Z0-9.-]+(\/[a-zA-Z0-9._/-]*)?$/.test(url)) throw Error('Expected public HTTPS endpoint');
-          fs.writeFileSync('public/index.html',fs.readFileSync('index.html','utf8').replace('__TURN_ENDPOINT__',url));
+          const app=process.env.METERED_APP||'',key=process.env.METERED_TURN_API_KEY||'';
+          if(app && !/^[a-z0-9-]+$/.test(app))throw Error('Use only the Metered subdomain');
+          if(key && (!/^[a-zA-Z0-9_.=+/-]+$/.test(key)||key.startsWith('sk_')))throw Error('Only a browser-safe TURN credential apiKey is allowed');
+          fs.writeFileSync('public/index.html',fs.readFileSync('index.html','utf8').replace('__TURN_ENDPOINT__',url).replace('__METERED_APP__',app).replace('__METERED_TURN_API_KEY__',key));
           NODE
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3

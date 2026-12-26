@@ -703,8 +703,55 @@
     return location.origin+location.pathname+'?room='+appState.roomCode+(backupMode?'&via=mqtt':'')+
       (invitation?'#ticket='+encodeURIComponent(invitation):'');
   }
+  // Only public, browser-scoped values. Never insert an account secret.
+  const meteredApp='__METERED_APP__';
+  const meteredKey='__METERED_TURN_API_KEY__';
+  function publicIce(){
+    return [
+      {urls:['stun:stun.l.google.com:19302','stun:stun.cloudflare.com:3478']},
+      {urls:['eu-0','us-0'].flatMap(region=>['udp','tcp'].map(protocol=>
+        'turn:'+region+'.turn.peerjs.com:3478?transport='+protocol)),
+        username:'peerjs',credential:'peerjsp'}
+    ];
+  }
+  async function meteredServers(){
+    if(!/^[a-z0-9-]+$/.test(meteredApp)||!meteredKey)return [];
+    const timeout=new AbortController();
+    const timer=setTimeout(()=>timeout.abort(),5000);
+    try{
+      const response=await fetch('https://'+meteredApp+'.metered.live/api/v1/turn/credentials?apiKey='+encodeURIComponent(meteredKey),
+        {credentials:'omit',cache:'no-store',redirect:'error',signal:timeout.signal});
+      if(!response.ok)return [];
+      const list=await response.json();
+      return list.flatMap(({urls,username,credential})=>{
+        const safe=[urls].flat().filter(url=>/^turns?:/i.test(url)&&!/:53(?:\?|$)/.test(url));
+        return safe.length&&username&&credential?[{urls:safe,username,credential}]:[];
+      });
+    }catch{return []}
+    finally{clearTimeout(timer)}
+  }
+  function probeRelay(config){
+    return new Promise(resolve=>{
+      let pc;
+      const timer=setTimeout(()=>done(false),10000);
+      function done(ok){clearTimeout(timer);pc?.close();resolve(ok)}
+      try{
+        pc=new RTCPeerConnection({...config,iceTransportPolicy:'relay'});
+        pc.onicecandidate=({candidate})=>{
+          if(candidate?.type==='relay')done(true);
+          else if(!candidate)done(false);
+        };
+        pc.createDataChannel('test');
+        pc.createOffer().then(o=>pc.setLocalDescription(o)).catch(()=>done(false));
+      }catch{done(false)}
+    });
+  }
+  function relayButton(){
+    return '<button type="button" class="win-btn p-2 text-xs mt-2" id="check-turn">Проверить TURN в этой сети</button><div class="text-xs mt-1" role="status" id="turn-report"></div>';
+  }
+
   async function iceConfig(room,password){
-    const iceServers=[{urls:['stun:stun.l.google.com:19302','stun:stun1.l.google.com:19302']}];
+    const iceServers=publicIce();
     const ticket=new URLSearchParams(location.hash.slice(1)).get('ticket');
     networkLabel='Прямое соединение + публичный TURN PeerJS';
     if(hasBroker && (password || (appState.mode==='client' && ticket))){
@@ -721,7 +768,7 @@
           if(urls.length&&server.username&&server.credential)
             iceServers.push({urls,username:server.username,credential:server.credential});
         }
-        if(iceServers.length<2 || !data.ticket)throw Error();
+        if(iceServers.length<3 || !data.ticket)throw Error();
         if(password)invitation=data.ticket;
         networkLabel='Настроены прямое соединение и TURN';
       }catch{
@@ -729,8 +776,14 @@
         showToast(networkLabel,6000);
       }finally{clearTimeout(timeout)}
     }
-    // Keep PeerJS defaults (STUN + public TURN) unless a private relay was issued.
-    return iceServers.length>1 ? {iceServers,iceTransportPolicy:'all'} : null;
+    if(iceServers.length===2){
+      const extra=await meteredServers();
+      if(extra.length){
+        iceServers.splice(1,0,...extra);
+        networkLabel='Прямое соединение + Metered и PeerJS';
+      }
+    }
+    return {iceServers,iceTransportPolicy:'all'};
   }
 
   // Alternate WebRTC signaling via Trystero's public MQTT brokers.
@@ -741,7 +794,7 @@
     if(room)Promise.resolve(room.leave()).catch(()=>{});
   }
   async function startBackup(identity=null){
-    if(backupRoom)return;
+    if(backupRoom||backupMode)return;
     const hosting=!identity;
     const current=generation;
     backupMode=true;
@@ -758,10 +811,7 @@
     try{
       const {joinRoom}=await import('./backup.mjs');
       if(current!==generation||appState.peerStatus!=='connecting')return;
-      const room=joinRoom({appId:'kronarub.github.io/sobes-v1',rtcConfig:lastConfig||{
-        iceServers:[{urls:'stun:stun.l.google.com:19302'},
-        {urls:['turn:eu-0.turn.peerjs.com:3478','turn:us-0.turn.peerjs.com:3478'],username:'peerjs',credential:'peerjsp'}]
-      }},appState.roomCode);
+      const room=joinRoom({appId:'kronarub.github.io/sobes-v1',rtcConfig:lastConfig||{iceServers:publicIce()}},appState.roomCode);
       backupRoom=room;
       const [send,receive]=room.makeAction('sobes');
       const session=id=>({
@@ -804,7 +854,7 @@
       if(hosting){
         clearTimeout(timeout);
         appState.peerStatus='ready';
-        networkLabel='Резервный поиск через MQTT · Для входа сканируйте новый QR';
+        networkLabel='Резервный вход · Сканируйте обновлённый QR';
         render();
       }
     }catch{
@@ -840,6 +890,7 @@
     const saved=retry?appState.game.players.filter(p=>p.isBot):[];
     invitation='';
     const password=document.getElementById('relay-pass')?.value || '';
+    lastConfig=null;
     destroyPeer();
     clearInterval(timerInterval);
     appState.myPlayerId=null; appState.mode = 'host';
@@ -2037,6 +2088,7 @@
                 <button ${appState.peerStatus==='ready'?'':'disabled'} id="btn-copy-link"  class="win-btn w-full py-1.5 text-xs" data-url="${escapeHtml(joinUrl)}">
                   📋 Скопировать ссылку для друзей
                 </button>
+                ${relayButton()}
               `}
             </div>
 
@@ -2108,7 +2160,8 @@
             ${backupMode?'Резервный канал · ':''}${appState.peerStatus === 'connecting' ? `Подключаемся к комнате ${escapeHtml(appState.roomCode)}...` : 'Не удалось подключиться'}
           </div>
           ${appState.peerError ? `<div class="win-inset p-3 text-xs text-red-700 bg-red-50">${escapeHtml(appState.peerError)}</div>` : ''}
-          ${appState.peerStatus==='error'?'<button id="retry" class="win-btn win-btn-green p-3">Подключиться снова</button>':''}
+          ${appState.peerStatus==='error'?relayButton():''}
+          ${appState.peerStatus==='error'?'<button id="retry"  class="win-btn win-btn-green p-3">Подключиться снова</button>':''}
           <button id="btn-back-menu" class="win-btn px-4 py-2 text-sm">← На главную</button>
         </div>
       `;
@@ -2617,6 +2670,14 @@
 
     if(q('alternate'))q('alternate').onclick=()=>startBackup();
     if(q('restart-host'))q('restart-host').onclick=()=>startHostP2P(true);
+    if(q('check-turn'))q('check-turn').onclick=async e=>{
+      const button=e.currentTarget,report=q('turn-report');
+      button.disabled=true;
+      report.textContent='Проверяем выдачу адреса TURN…';
+      const ok=await probeRelay(lastConfig||{iceServers:publicIce()});
+      report.textContent=ok?'TURN выдал адрес.': 'За 10 секунд TURN не ответил. Прямая связь всё ещё возможна. Попробуйте одну сеть Wi-Fi.';
+      button.disabled=false;
+    };
     const btnCopy = q('btn-copy-link');
     if (btnCopy) btnCopy.onclick = () => { SFX.click(); copyText(btnCopy.dataset.url || window.location.href); };
 
