@@ -43,7 +43,9 @@ async function scores(page) {
 }
 
 async function closedTabs(browser,url){
-  const screen=await browser.newContext();
+  const profile=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'sobes-host-'));
+  const launch=()=>chromium.launchPersistentContext(profile,{channel:'chrome'});
+  let screen=await launch();
   const mobile=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
   const stranger=await browser.newContext();
   for(const ctx of [screen,mobile,stranger])ctx.setDefaultTimeout(45000);
@@ -84,8 +86,19 @@ async function closedTabs(browser,url){
     assert.equal(await p.innerText('.ph-ice h2'),prompt);
     await roster(h);
     console.log('QR reopened after closing player tab with draft and slot intact');
+    await screen.setOffline(true);
+    await h.locator('.net-bar').filter({hasText:'Нет сети'}).waitFor();
+    await p.locator('#retry').waitFor();
+    await screen.setOffline(false);
+    await roster(h);
+    await p.waitForSelector('#ice-input');
+    assert.equal(await p.inputValue('#ice-input'),draft);
+    console.log('Host offline and online, room and player recovered');
     await p.close();
     await h.close();
+    await screen.close();
+    screen=await launch();
+    screen.setDefaultTimeout(45000);
     h=await screen.newPage();
     await h.goto(url);
     await h.click('[data-resume]');
@@ -98,8 +111,8 @@ async function closedTabs(browser,url){
     assert.equal(await p.innerText('.ph-ice h2'),prompt);
     await p.tap('#btn-submit-ice');
     await p.getByText('Разминка 3/3',{exact:false}).first().waitFor();
-    console.log('Both tabs closed and reopened from home, same roster, next submission accepted');
-  }finally{await Promise.all([screen.close(),mobile.close(),stranger.close()])}
+    console.log('Chrome fully restarted with host profile and player tab reopened from home, same roster, next submission accepted');
+  }finally{await Promise.all([screen.close(),mobile.close(),stranger.close()]);fs.rmSync(profile,{recursive:true,force:true})}
 }
 
 async function run(host,phone,url) {

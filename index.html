@@ -1120,11 +1120,23 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 
   async function startHostP2P(retry=false) {
     if(!retry){forgetTab();invitation=''}
+    function lostSignal(){
+      if(usingBackup||appState.game.phase==='lobby')return startBackup();
+      if(leaving||appState.mode!=='host'||appState.peerStatus==='error')return;
+      appState.peerStatus='error';
+      appState.peerError='Связь прервалась. Партия сохранена. Возвращаем комнату…';
+      render();
+      const epoch=generation;
+      if(hostAttempts++<8)setTimeout(()=>{
+        if(!leaving&&epoch===generation&&navigator.onLine!==false&&appState.peerStatus==='error')startHostP2P(true);
+      },Math.min(8000,hostAttempts*1200));
+    }
     const password=document.getElementById('relay-pass')?.value || '';
     lastConfig=null;
     destroyPeer();
     appState.myPlayerId=null; appState.mode = 'host';
     appState.isLocalDemo = false;
+    if(retry)for(const p of appState.game.players)p.connId=null;
     if(!retry)appState.roomCode = genRoomCode();
     appState.peerStatus = 'connecting';
     appState.peerError = '';
@@ -1138,11 +1150,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const config=await iceConfig(appState.roomCode,password);
       if(current!==generation||backupMode)return;
       lastConfig=config;
-      if(usingBackup||typeof Peer==='undefined')return startBackup();
+      if(usingBackup||typeof Peer==='undefined')return lostSignal();
       peer = new Peer(peerId,{debug:1,...(config?{config}:{})});
 
       setTimeout(()=>{
-        if(current===generation && appState.peerStatus==='connecting'&&!backupMode)startBackup();
+        if(current===generation && appState.peerStatus==='connecting'&&!backupMode)lostSignal();
       },9000);
       peer.on('open', () => {
         if(current!==generation||backupMode)return;
@@ -1155,7 +1167,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const hostPeer=peer;
       peer.on('disconnected',()=>{
         if(peer!==hostPeer||peer.destroyed||backupMode)return;
-        setTimeout(()=>{if(peer===hostPeer && peer.disconnected && !peer.destroyed)peer.reconnect()},1500);
+        setTimeout(()=>{if(peer===hostPeer && peer.disconnected && !peer.destroyed){
+          try{peer.reconnect()}catch{lostSignal()}
+          setTimeout(()=>{if(peer===hostPeer&&peer.disconnected)lostSignal()},6000)
+        }},1500);
       });
       peer.on('connection', (conn) => {
         if(current!==generation)return conn.close();
@@ -1187,11 +1202,11 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
           render();return;
         }
         if(!hostPeer.destroyed&&hostPeer.disconnected&&appState.peerStatus==='ready')return;
-        startBackup();
+        lostSignal();
       });
     } catch (e) {
       appState.peerStatus = 'error';
-      return startBackup();
+      return lostSignal();
     }
   }
 
@@ -1274,7 +1289,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       const clientPeer=peer;
       setTimeout(()=>{
         if(peer===clientPeer && appState.peerStatus==='connecting'){
-          if(reconnecting&&retries<3)return reconnectClient('Ожидаем ведущего…');
+          if(reconnecting)return reconnectClient('Ожидаем ведущего…');
           destroyPeer();startBackup(identity);
         }
       },18000);
@@ -1302,7 +1317,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
       });
       peer.on('error',()=>{
         if(peer!==clientPeer||hostConn?.open)return;
-        if(!reconnecting || retries===4){destroyPeer();return startBackup(identity)}
+        if(!reconnecting){destroyPeer();return startBackup(identity)}
         reconnectClient('Ведущий пока недоступен.');
       });
     }catch{reconnectClient('Не удалось установить соединение.')}
@@ -2781,7 +2796,19 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     document.addEventListener('visibilitychange',()=>{
       if(document.hidden)saveTab();else syncAfterSleep();
     });
-    window.addEventListener('online',syncAfterSleep);
+    window.addEventListener('online',()=>{
+      if(appState.mode==='host'&&!appState.isLocalDemo&&appState.peerStatus==='error'&&!leaving){
+        hostAttempts=0;startHostP2P(true);
+      }else syncAfterSleep();
+    });
+    window.addEventListener('offline',()=>{
+      if(appState.mode!=='host'||appState.isLocalDemo||leaving)return;
+      destroyPeer();
+      for(const player of appState.game.players)player.connId=null;
+      appState.peerStatus='error';
+      appState.peerError='Нет сети. Партия сохранена. Ждём подключения…';
+      render();
+    });
     window.addEventListener('offline',()=>{if(appState.mode==='client'&&appState.peerStatus==='ready')reconnectClient('Нет сети. Ждём подключения…')});
     setInterval(heartbeat,5000);
     try{if(!restoreTab())render()}catch{
