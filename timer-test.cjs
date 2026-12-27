@@ -51,16 +51,22 @@ const path=require('node:path');
     await p.waitForSelector('#btn-next-matchup');
     const tally=await p.locator('.vt-answer').allTextContents();
     const clock=async()=>parseInt(await p.textContent('[data-clock]'));
-    await p.clock.fastForward(3000);
+    // Reload between ticks. The displayed seconds are rounded up and the
+    // browser takes a final millisecond snapshot on pagehide.
+    await p.clock.fastForward(3400);
     const revealLeft=await clock();
     assert(revealLeft>0&&revealLeft<=5);
     await p.reload();
     await p.waitForSelector('.paused');
+    const pausedLeft=await clock();
+    assert.equal(pausedLeft,revealLeft,'Reload changed the result countdown from '+revealLeft+' to '+pausedLeft);
     await p.clock.fastForward(60000);
-    assert.equal(await clock(),revealLeft);
+    assert.equal(await clock(),pausedLeft);
     assert.deepEqual(await p.locator('.vt-answer').allTextContents(),tally);
     await p.click('#btn-resume');
-    await p.clock.fastForward(revealLeft*1000+100);
+    await p.clock.fastForward((pausedLeft-1)*1000);
+    assert.equal(await clock(),1);
+    await p.clock.fastForward(1100);
     await p.locator('.vt-ribbon').filter({hasText:'Голосование 2 / 3'}).waitFor();
     // Skip one reveal, then let the next reveal and standings expire.
     await p.clock.fastForward(31000);
@@ -130,4 +136,4 @@ const path=require('node:path');
     assert.deepEqual(errors,[]);
     console.log('Storage denied: demo still playable');
   }finally{await browser.close()}
-})().catch(err=>{console.error(err.name,err.stack?.match(/timer-test.cjs:\d+/)?.[0]);process.exitCode=1});
+})().catch(err=>{console.error(err.name,err.stack?.match(/timer-test.cjs:\d+/)?.[0],err.name==='AssertionError'?err.message:'');process.exitCode=1});
