@@ -50,11 +50,58 @@ const path=require('node:path');
     await p.clock.fastForward(32000);
     await p.waitForSelector('#btn-next-matchup');
     const tally=await p.locator('.vt-answer').allTextContents();
+    const clock=async()=>parseInt(await p.textContent('[data-clock]'));
+    await p.clock.fastForward(3000);
+    const revealLeft=await clock();
+    assert(revealLeft>0&&revealLeft<=5);
     await p.reload();
-    await p.waitForSelector('#btn-next-matchup');
+    await p.waitForSelector('.paused');
+    await p.clock.fastForward(60000);
+    assert.equal(await clock(),revealLeft);
     assert.deepEqual(await p.locator('.vt-answer').allTextContents(),tally);
-    console.log('Expired timers advanced stages and preserved the result');
-    p.once('dialog',d=>d.accept());
+    await p.click('#btn-resume');
+    await p.clock.fastForward(revealLeft*1000+100);
+    await p.locator('.vt-ribbon').filter({hasText:'Голосование 2 / 3'}).waitFor();
+    // Skip one reveal, then let the next reveal and standings expire.
+    await p.clock.fastForward(31000);
+    await p.click('#btn-next-matchup');
+    await p.locator('.vt-ribbon').filter({hasText:'Голосование 3 / 3'}).waitFor();
+    await p.clock.fastForward(31000);
+    await p.waitForSelector('#btn-next-matchup');
+    await p.clock.fastForward(8100);
+    await p.waitForSelector('#btn-next-round');
+    assert.equal(await clock(),12);
+    await p.clock.fastForward(4000);
+    await p.click('#btn-pause');
+    const standings=await p.locator('.vt-score').allTextContents(),boardLeft=await clock();
+    assert.equal(standings.length,3);
+    await p.clock.fastForward(60000);
+    assert.equal(await clock(),boardLeft);
+    await p.click('#btn-resume');
+    await p.clock.fastForward(boardLeft*1000+100);
+    await p.locator('.ph-ice .ph-stripe').filter({hasText:'Раунд 2'}).waitFor();
+    for(let round=2;round<=3;round++){
+      await p.clock.fastForward(61000);
+      await p.waitForSelector('.ph-compose');
+      await p.clock.fastForward(81000);
+      for(let duel=1;duel<=(round===3?1:3);duel++){
+        await p.locator('.vt-ribbon').filter({hasText:'Голосование '+duel+' /'}).waitFor();
+        await p.clock.fastForward(31000);
+        await p.waitForSelector('#btn-next-matchup');
+        await p.clock.fastForward(8100);
+      }
+      if(round===2){
+        await p.waitForSelector('#btn-next-round');
+        await p.clock.fastForward(12100);
+        await p.locator('.ph-ice .ph-stripe').filter({hasText:'Раунд 3'}).waitFor();
+      }
+    }
+    await p.waitForSelector('#btn-play-again');
+    const final=await p.locator('.vt-score').allTextContents();
+    await p.clock.fastForward(120000);
+    assert.deepEqual(await p.locator('.vt-score').allTextContents(),final);
+    assert.equal(await p.locator('[data-clock],#btn-pause').count(),0);
+    console.log('Automatic duels, standings, pause, reload, skip and persistent final passed');
     await p.click('#btn-home-nav');
     await p.waitForSelector('#btn-start-demo');
     await p.reload();

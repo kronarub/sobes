@@ -124,10 +124,24 @@ function run(){
         }
         assert(m.tallied);
         assert.equal(Object.keys(m.votes).length,n===m.contenders.length?n:n-m.contenders.length);
-        nextMatchupOrResults();
+        assert.equal(g.timeLeft,8);
+        const scores=g.players.map(p=>p.score);
+        freezeStage('manual');
+        advanceResults();
+        assert.equal(g.matchups[g.currentMatchupIdx],m);
+        continueStage();
+        tallyCurrentMatchup();
+        assert.deepEqual(g.players.map(p=>p.score),scores);
+        advanceResults();
       }
       checkLocked();
       assert.equal(g.phase,round===3?'final_results':'round_results');
+      assert.equal(g.timeLeft,round===3?0:12);
+      if(round===3){
+        advanceResults();
+        assert.equal(g.phase,'final_results');
+        assert.equal(g.deadline,0);
+      }
     }
     console.log(n+' players passed');
   }

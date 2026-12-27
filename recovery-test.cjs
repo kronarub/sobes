@@ -334,17 +334,23 @@ async function run(host,phone,url) {
       assert.equal(votes.reduce((sum,v)=>sum+parseInt(v,10),0),round===3?3:1);
       if(round===1&&n===2){
         await host.reload();
+        await resumeGame(host,phone);
         await host.waitForSelector('#btn-next-matchup');
         assert.deepEqual(await host.locator('.vt-paper footer span').allTextContents(),votes);
         console.log('Restored tallied matchup without a second payout');
       }
-      await host.click('#btn-next-matchup');
+      if(round===1&&n===1){
+        // No answering deadline in this room. Results still move on by themselves.
+        await ballot.locator('.vt-auto [data-clock]').waitFor();
+        await host.locator('.vt-ribbon').filter({hasText:'Голосование 2 / 3'}).waitFor();
+      }else await host.click('#btn-next-matchup');
     }
     assert.equal(ballots,1);
     const before=await scores(host);
     assert.deepEqual(await scores(phone),before);
     if(round===1){
       await host.reload();
+      await resumeGame(host,phone);
       assert.deepEqual(await scores(host),before);
       console.log('Host recovered identical standings and round gains');
     }

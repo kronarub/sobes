@@ -274,6 +274,14 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 .paused{max-width:680px;margin:3vh auto;overflow-wrap:anywhere}
 .paused .go{margin-top:20px;max-width:360px}
 .paused p{line-height:1.55}
+.result-pause{margin:0 auto 18px;text-align:center}
+.result-pause .pause-tools{align-items:center;gap:12px;flex-wrap:wrap}
+.result-pause #pause-sync{margin:8px auto;text-align:left}
+.vt-auto{display:inline-flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:15px;font-weight:750}
+.vt-auto [data-clock]{min-width:3.1em;background:var(--paper);color:var(--ink);border:2px solid;text-align:center;border-radius:20px;padding:2px 6px}
+.vt-ribbon .vt-auto{margin-left:auto}
+.vt-banner .vt-auto{margin-top:10px}
+@media(max-width:760px){.vt-ribbon .vt-auto{width:100%}.vt-auto{font-size:13px}}
 #pause-sync{margin:18px auto 0;max-width:470px}
 #pause-sync [data-sync]{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;border-top:1px solid #28244333;padding:8px 0;font-size:16px}
 #pause-sync>b{display:block;margin-bottom:12px}
@@ -367,7 +375,7 @@ body:has(.vt-papers){overflow-x:clip}
     <p>Один общий экран и по телефону у каждого игрока. Ведущий тоже может играть с телефона.</p>
     <p><b>1. Поделись словами</b>Пиши минимум пять слов на каждый вопрос. Другим игрокам достанутся кусочки твоих ответов. Каждое использованное слово принесёт тебе очки.</p>
     <p><b>2. Пройди собеседование</b>Слова можно повторять. Используй все цвета, чтобы заработать бонус. В финале нужно закончить две фразы.</p>
-    <p><b>3. Выбери лучший ответ</b>Голосуй на телефоне. Чем ближе финал, тем дороже голос. После трёх раундов берём на работу того, у кого больше очков.</p>
+    <p><b>3. Выбери лучший ответ</b>Голосуй на телефоне. Чем ближе финал, тем дороже голос. Дуэли и раунды сменяются автоматически. После трёх раундов берём на работу того, у кого больше очков.</p>
     <form method="dialog"><button class="win-btn go">Понятно!</button></form>
   </dialog>
   <div class="build-strip">
@@ -1058,16 +1066,23 @@ body:has(.vt-papers){overflow-x:clip}
     reconnecting=usingBackup=retryOnWake=false;
     try{sessionStorage.removeItem(snapshotKey)}catch{}
   }
+  // Result screens advance even in rooms with unlimited answering time.
+  function resultSeconds(g){
+    if(g.phase==='round_results')return 12;
+    if(g.phase==='voting'&&g.matchups[g.currentMatchupIdx]?.tallied)return 8;
+    return 0;
+  }
   function canPause(g){
     return g.phase==='icebreaker'||g.phase==='response'||
-      (g.phase==='voting'&&g.matchups[g.currentMatchupIdx]&&!g.matchups[g.currentMatchupIdx].tallied);
+      g.phase==='round_results'||(g.phase==='voting'&&!!g.matchups[g.currentMatchupIdx]);
   }
   function freezeStage(reason,restored=false){
     const g=appState.game;
     if(appState.mode!=='host'||!canPause(g)||g.paused)return;
     clearInterval(timerInterval);
     clearTimeout(botActionTimeout);
-    g.remainingMs=g.deadline?Math.max(1,restored?(g.remainingMs??g.timeLeft*1000):g.deadline-Date.now()):0;
+    // A save from an older build can have results without a deadline.
+    g.remainingMs=g.deadline?Math.max(1,restored?(g.remainingMs??g.timeLeft*1000):g.deadline-Date.now()):resultSeconds(g)*1000;
     g.timeLeft=g.grace?0:Math.ceil(g.remainingMs/1000);
     g.deadline=0;
     g.paused=reason;
@@ -1084,12 +1099,14 @@ body:has(.vt-papers){overflow-x:clip}
     const g=appState.game;
     if(g.paused)return;
     const actions={icebreaker:forceFinishIcebreakers,response:forceFinishResponses,voting:tallyCurrentMatchup};
-    const expire=actions[g.phase];
-    if(!expire || (g.phase==='voting'&&g.matchups[g.currentMatchupIdx]?.tallied))return;
+    const results=resultSeconds(g);
+    const expire=results?advanceResults:actions[g.phase];
+    if(!expire)return;
     if(g.grace){armGrace(g,expire);return}
     if(g.deadline&&Date.now()>=g.deadline){expire();return}
     const left=g.deadline?Math.ceil((g.deadline-Date.now())/1000):0;
     startPhaseTimer(left,expire,g.deadline);
+    if(results)return;
     if(g.phase==='icebreaker')scheduleBotIcebreakers();
     else if(g.phase==='response')scheduleBotResponses();
     else scheduleBotVotes(true);
@@ -2243,8 +2260,8 @@ body:has(.vt-papers){overflow-x:clip}
       return;
     }
     appState.game.timeLeft = seconds;
-    timerInterval = setInterval(() => {
-      if(appState.game.paused||appState.game.deadline!==deadline)return;
+    const timer=setInterval(() => {
+      if(timer!==timerInterval||appState.game.paused||appState.game.deadline!==deadline)return;
       updateTimer(Math.max(0,Math.ceil((deadline-Date.now())/1000)));
       if(appState.game.timeLeft>0)saveTab();
       for(const c of Object.values(clientConns)){
@@ -2261,6 +2278,7 @@ body:has(.vt-papers){overflow-x:clip}
         }else onExpire();
       }
     }, 1000);
+    timerInterval=timer;
   }
 
   function startRound(roundNum) {
@@ -2517,7 +2535,6 @@ body:has(.vt-papers){overflow-x:clip}
       });
     });
 
-    broadcastState();
     scheduleBotVotes();
   }
 
@@ -2621,8 +2638,9 @@ body:has(.vt-papers){overflow-x:clip}
   function tallyCurrentMatchup() {
     const g = appState.game;
     const m = g.matchups[g.currentMatchupIdx];
-    if (!m || m.tallied) return;
-    clearInterval(timerInterval);g.deadline=0;g.grace=false;g.timeLeft=0;m.tallied = true;
+    if (g.paused || g.phase!=='voting' || !m || m.tallied) return;
+    clearTimeout(botActionTimeout);
+    m.tallied=true;
     const cfg = ROUND_CONFIG[g.round];
     Object.values(m.votes).forEach(targetId => {
       const p = g.players.find(pl => pl.id === targetId);
@@ -2631,24 +2649,27 @@ body:has(.vt-papers){overflow-x:clip}
         g.lastRoundDeltas[p.id].votePts += cfg.votePoints;
       }
     });
+    startPhaseTimer(resultSeconds(g),advanceResults);
     broadcastState();
   }
 
-  function nextMatchupOrResults() {
-    const g = appState.game;
-    if (g.currentMatchupIdx + 1 < g.matchups.length) {
-      g.currentMatchupIdx += 1;
-      appState.ui.hasVotedMatchupId = null;
-      broadcastState();
-      scheduleBotVotes();
-    } else {
-      if (g.round < 3) {
-        g.phase = 'round_results';
-      } else {
-        g.phase = 'final_results';
-      }
-      broadcastState();
+  function advanceResults(){
+    const g=appState.game;
+    if(appState.mode!=='host'||g.paused||!resultSeconds(g))return;
+    if(g.phase==='round_results'){
+      startRound(g.round+1);
+      return;
     }
+    if(g.currentMatchupIdx+1<g.matchups.length){
+      g.currentMatchupIdx++;
+      appState.ui.hasVotedMatchupId=null;
+      scheduleBotVotes();
+      return;
+    }
+    g.phase=g.round<3?'round_results':'final_results';
+    // Zero cancels the last timer and leaves the winners on screen.
+    startPhaseTimer(resultSeconds(g),advanceResults);
+    broadcastState();
   }
 
   // =========================================================================
@@ -2823,6 +2844,7 @@ body:has(.vt-papers){overflow-x:clip}
   function clockFeedback(seconds,ticking){
     const clock=document.querySelector('[data-clock]');
     if(!clock||appState.game.paused||appState.game.grace)return;
+    if(resultSeconds(appState.game))return;
     clock.toggleAttribute('data-urgent',seconds<=5);
     if(seconds<=5&&ticking){
       play(clock,pop,215);
@@ -2839,6 +2861,7 @@ body:has(.vt-papers){overflow-x:clip}
     const key=[stage,step,!!m?.tallied,!!g.paused,!!g.grace,mode==='client'?appState.peerStatus:''].join('|');
     const now=performance.now(),prev=scene,changed=key!==prev?.key;
     const fresh=stage!==prev?.stage,active=!g.paused&&!g.grace;
+    if(fresh&&mode==='host'&&g.phase!=='lobby')window.scrollTo(0,0);
     const entering=fresh&&active&&(mode!=='client'||appState.peerStatus==='ready');
     const ready=new Set(),people=root.querySelectorAll('.roster .person');
     const picked=!!root.querySelector('.vt-picked'),bonus=!!root.querySelector('.ph-bonus');
@@ -2871,6 +2894,7 @@ body:has(.vt-papers){overflow-x:clip}
       if(picked&&!prev.picked)play(root.querySelector('.vt-picked .vt-letter'),press,240);
     }
     scene={stage,key,start,active,ready,picked,bonus,ids:new Set(g.players.map(p=>p.id)),
+      reveal:changed?!prev?.tallied:prev.reveal,
       paused:!!g.paused,tallied:!!m?.tallied,entrance:changed?entering:prev.entrance};
     if(!motionOK()||age>1400)return;
     if(!active){run('.paused,[data-grace]',slide,210);return}
@@ -2900,7 +2924,7 @@ body:has(.vt-papers){overflow-x:clip}
     if(scene.entrance&&g.phase==='response'){
       run('#word-bank .ph-chip:nth-child(-n+24)',[{translate:'0 -8px',rotate:'-3deg',opacity:.25},{translate:'0 0',rotate:'0deg',opacity:1}],175,26,10);
     }
-    if(m?.tallied){
+    if(m?.tallied&&scene.reveal){
       run('.vt-cut',[{backgroundColor:'transparent'},{backgroundColor:'var(--slip)'}],180,60,8);
       run('.vt-votes i',pop,170,135,42);
       run('.vt-paper header strong',slide,225,0,68);
@@ -3069,6 +3093,7 @@ body:has(.vt-papers){overflow-x:clip}
         ${n?roster(g.players):`<div class="empty">${getMascotSVG(110)}<b>Кто первый на собес?</b><p>Нужно хотя бы три игрока. Можно добавить ботов.</p></div>`}
         <div class="setup"><div class="cap">Время на разминку</div>
         <div class="timers">${[60,90,120,0].map(t=>`<button class="win-btn" aria-pressed="${t===appState.timerSeconds}" data-timer="${t}">${t?t+' с':'Без таймера'}</button>`).join('')}</div>
+        ${appState.timerSeconds?'':'<p class="note">Без ограничения на ответы и голосование. Итоги сменяются автоматически.</p>'}
         <button id="btn-start-game" class="win-btn go" ${missing>0?'disabled':''}>${missing>0?'Ждём ещё '+missing+(missing===1?' игрока':' игроков'):'Начать игру '+icon('arrow')}</button>
         <p class="note">${demo?'В этой комнате играют только боты и ты.':'Если тоже играешь, зайди с телефона. Эту вкладку оставь открытой.'}</p>
         </div>
@@ -3108,6 +3133,14 @@ body:has(.vt-papers){overflow-x:clip}
     const g=appState.game;
     const people=host?pausePeople():[];
     const reason=g.paused==='restore'?'Комната восстановлена':g.paused==='network'?'Перерыв из-за связи':'Игра на паузе';
+    if(resultSeconds(g)){
+      const results=g.phase==='voting'?renderVotingView(host):renderRoundResults(host);
+      return `<section class="paused result-pause">
+        <div class="pause-tools"><b>${host?reason:'Игра на паузе'} · <span data-clock>${g.timeLeft}с</span></b>
+        ${host?`<button id="btn-resume" class="win-btn" ${!appState.isLocalDemo&&appState.peerStatus!=='ready'?'disabled':''}>▶ Продолжить</button>`:''}</div>
+        ${people.length?`<div id="pause-sync" aria-live="polite">${confirmationList()}</div>`:''}
+      </section>`+results;
+    }
     return `<section class="sheet stage paused" role="status">
       <div class="cap">Раунд ${g.round} · ${g.phase==='voting'?'Голосование':g.phase==='icebreaker'?'Разминка':'Собеседование'}</div>
       ${getMascotSVG(110)}
@@ -3284,6 +3317,12 @@ body:has(.vt-papers){overflow-x:clip}
     </section>`;
   }
 
+  function resultClock(label){
+    const g=appState.game;
+    if(g.paused||!g.timeLeft)return '';
+    return `<span class="vt-auto">${label} через <b data-clock>${g.timeLeft}с</b></span>`;
+  }
+
   function renderVotingView(isHost) {
     const g=appState.game, m=g.matchups[g.currentMatchupIdx];
     if(!m)return '<div class="win-window vt-view">Готовим ответы…</div>';
@@ -3308,7 +3347,8 @@ body:has(.vt-papers){overflow-x:clip}
           <span class="vt-label">${m.isFinal?'Финал':'Раунд '+g.round}</span>
           <span>Голосование ${current} / ${total}</span>
           <span class="vt-bounty">+${ROUND_CONFIG[g.round].votePoints} за голос</span>
-          ${g.timeLeft>0?'<span class="vt-clock" data-clock>'+g.timeLeft+'с</span>':''}
+          ${m.tallied?resultClock(current<total?'Следующая дуэль':m.isFinal?'Победитель':'Итоги раунда'):
+            g.timeLeft>0?'<span class="vt-clock" data-clock>'+g.timeLeft+'с</span>':''}
         </header>
         <h1 class="vt-question">${m.isFinal?'Кого берём на работу?':escapeHtml(m.prompt)}</h1>
         <div class="vt-papers" style="--vt-cols:${m.contenders.length}">
@@ -3340,7 +3380,7 @@ body:has(.vt-papers){overflow-x:clip}
             <strong>${status}</strong>
             ${m.tallied?'':`<span>Голосов ${votes.length} из ${eligible.length}</span>`}
           </div>
-          ${isHost?(m.tallied?`<button id="btn-next-matchup" class="win-btn vt-next">${next} →</button>`:
+          ${isHost&&!g.paused?(m.tallied?`<button id="btn-next-matchup" class="win-btn vt-next">${next} →</button>`:
             '<button id="btn-force-tally" class="win-btn vt-quiet">Завершить досрочно</button>'):''}
         </footer>
       </section>`;
@@ -3361,7 +3401,7 @@ body:has(.vt-papers){overflow-x:clip}
           <div>
             <span class="vt-label">${final?'Приказ о приёме':'Общий зачёт'}</span>
             <h1>${title}</h1>
-            ${final?`<p>${names(leaders)}</p>`:''}
+            ${final?`<p>${names(leaders)}</p>`:resultClock('Раунд '+(g.round+1))}
           </div>
           <svg width="124" height="108" viewBox="0 0 124 108" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M22 30H8Q9 63 42 57M98 30h18Q115 62 81 57" fill="var(--paper)"/>
@@ -3390,9 +3430,9 @@ body:has(.vt-papers){overflow-x:clip}
         </div>
         ${final&&royalties>0?`<p class="vt-credit"><strong>${names(authors)}</strong> · ${fmt(royalties)} очков за слова в чужих ответах</p>`:''}
         <footer class="vt-controls">
-          ${isHost?(final?'<button id="btn-play-again" class="win-btn vt-next">Сыграть ещё раз ↻</button>':
+          ${isHost&&!g.paused?(final?'<button id="btn-play-again" class="win-btn vt-next">Сыграть ещё раз ↻</button>':
             `<button id="btn-next-round" class="win-btn vt-next">Начать раунд ${g.round+1} →</button>`):
-            final?'':'Ждём начала следующего раунда…'}
+            ''}
           ${final?'<button id="btn-back-menu" class="win-btn vt-quiet">На главную</button>':''}
         </footer>
       </section>`;
@@ -3692,11 +3732,8 @@ body:has(.vt-papers){overflow-x:clip}
     const btnForceTally = q('btn-force-tally');
     if (btnForceTally) btnForceTally.onclick = () => tallyCurrentMatchup();
 
-    const btnNextMatch = q('btn-next-matchup');
-    if (btnNextMatch) btnNextMatch.onclick = () => nextMatchupOrResults();
-
-    const btnNextRound = q('btn-next-round');
-    if (btnNextRound) btnNextRound.onclick = () => startRound(appState.game.round + 1);
+    const next=q('btn-next-matchup')||q('btn-next-round');
+    if(next)next.onclick=()=>{if(next.isConnected)advanceResults()};
 
     const btnPlayAgain = q('btn-play-again');
     if (btnPlayAgain) btnPlayAgain.onclick = () => {
