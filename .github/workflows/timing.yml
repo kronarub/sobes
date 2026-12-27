@@ -2,7 +2,7 @@ name: Backup timing
 on:
   push:
     branches: [dev]
-    paths: ['transient.cjs','speed.cjs','index.html','bundle.sh','.github/workflows/timing.yml']
+    paths: ['transient.cjs','speed.cjs','index.html','bundle.sh','package*.json','.github/workflows/timing.yml']
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: sh bundle.sh
       - run: SIGNAL=${{ matrix.signal }} node speed.cjs
 
@@ -24,6 +27,9 @@ jobs:
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
       - run: sh bundle.sh
-      - run: npx --yes playwright@1.55.0 install --with-deps firefox
+      - run: ./node_modules/.bin/playwright-core install --with-deps firefox
       - run: node transient.cjs

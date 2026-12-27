@@ -9,20 +9,20 @@ permissions:
   contents: read
 jobs:
   test:
+    timeout-minutes: 8
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: node test.cjs && node turn-test.mjs
-      - if: github.ref == 'refs/heads/main'
-        run: sh bundle.sh
-      - if: github.ref == 'refs/heads/main'
+      - run: npm test
+      - run: sh bundle.sh
+      - name: Prepare the artifact under test
         env:
-          METERED_APP: ${{ secrets.METERED_APP || vars.METERED_APP }}
-          METERED_TURN_API_KEY: ${{ secrets.METERED_TURN_API_KEY || vars.METERED_TURN_API_KEY }}
-          TURN_ENDPOINT: ${{ vars.TURN_ENDPOINT }}
+          METERED_APP: ${{ github.ref == 'refs/heads/main' && (secrets.METERED_APP || vars.METERED_APP) || '' }}
+          METERED_TURN_API_KEY: ${{ github.ref == 'refs/heads/main' && (secrets.METERED_TURN_API_KEY || vars.METERED_TURN_API_KEY) || '' }}
+          TURN_ENDPOINT: ${{ github.ref == 'refs/heads/main' && vars.TURN_ENDPOINT || '' }}
         run: |
           mkdir public
           cp -r assets backup.mjs public/
@@ -34,17 +34,47 @@ jobs:
           console.log('Metered app configured:', Boolean(app), 'TURN browser key configured:', Boolean(key));
           if(app && !/^[a-z0-9-]+$/.test(app))throw Error('Use only the Metered subdomain');
           if(key && (!/^[a-zA-Z0-9_.=+/-]+$/.test(key)||key.startsWith('sk_')))throw Error('Only a browser-safe TURN credential apiKey is allowed');
-          if(!app || !key)throw Error('Missing Metered app or credential');
+          if(process.env.GITHUB_REF==='refs/heads/main' && (!app || !key))throw Error('Missing Metered app or credential');
           const version={id:process.env.GITHUB_SHA.slice(0,8),number:process.env.GITHUB_RUN_NUMBER,builtAt:new Date().toISOString()};
           fs.writeFileSync('public/version.json',JSON.stringify(version));
           fs.writeFileSync('public/index.html',fs.readFileSync('index.html','utf8').replace('__SOBES_BUILD__',version.id).replace('__BUILD_NUMBER__',version.number).replace('__BUILD_TIME__',version.builtAt).replace('__TURN_ENDPOINT__',url).replace('__METERED_APP__',app).replace('__METERED_TURN_API_KEY__',key));
           NODE
+      - name: Verify the assembled site offline before publication
+        run: npm run test:browser
+        env:
+          TEST_DIR: public
+          TRACE_DIR: ${{ github.ref != 'refs/heads/main' && 'test-results' || '' }}
+      - if: failure() && github.ref != 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: offline-browser-traces
+          path: test-results/*.zip
+          retention-days: 3
+          if-no-files-found: ignore
+      - if: github.ref == 'refs/heads/dev' && github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: local-dev-site
+          path: public
+          retention-days: 1
       - if: github.ref == 'refs/heads/main'
         uses: actions/upload-pages-artifact@v3
         with:
           path: public
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: sh bundle.sh
+      - run: ./node_modules/.bin/playwright-core install --with-deps webkit
+      - run: TEST_ENGINE=webkit node ui-test.cjs
+
   deploy:
-    needs: test
+    needs: [test, webkit]
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -70,7 +100,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Play a game through Metered only
         run: node browser-test.cjs
         env:
@@ -85,7 +115,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Play via Metered TURN with PeerJS and MQTT blocked
         run: BACKUP=1 NOSTR=1 node browser-test.cjs
         env:
@@ -102,11 +132,15 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: node timer-test.cjs
-      - run: node recovery-test.cjs
+      - if: ${{ !cancelled() }}
+        run: node recovery-test.cjs
   mixed:
-    needs: deploy
+    needs: [test, deploy]
+    if: >-
+      always() && !cancelled() && needs.test.result == 'success' &&
+      (needs.deploy.result == 'success' || (github.event_name == 'push' && github.ref == 'refs/heads/dev'))
     runs-on: ubuntu-24.04
     timeout-minutes: 7
     steps:
@@ -114,17 +148,35 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0 jsqr@1.4.0 pngjs@7.0.0
-      - run: npx --yes playwright@1.55.0 install --with-deps firefox
-      - run: node mixed-test.cjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: ./node_modules/.bin/playwright-core install --with-deps firefox
+      - if: github.ref == 'refs/heads/main'
+        run: node mixed-test.cjs
+      - if: github.ref == 'refs/heads/dev'
+        uses: actions/download-artifact@v4
+        with:
+          name: local-dev-site
+          path: public
+      - if: github.ref == 'refs/heads/dev'
+        run: |
+          python3 -m http.server 8000 --bind 127.0.0.1 --directory public >/dev/null 2>&1 &
+          server=$!
+          trap 'kill "$server"' EXIT
+          MIXED_SITE=http://127.0.0.1:8000/ node mixed-test.cjs
 
   remote-host:
     needs: deploy
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0 jsqr@1.4.0 pngjs@7.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Create temporary party on Pages
         run: |
           (node remote-test.cjs host && touch passed || touch failed) >host.log 2>&1 </dev/null &
@@ -148,6 +200,19 @@ jobs:
           done
           cat host.log
           test -f passed
+      - name: Wait for phone confirmation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for n in {1..30}; do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[].name' | grep -Fxq "party-result-$GITHUB_RUN_ATTEMPT"; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - uses: actions/download-artifact@v4
+        with:
+          name: party-result-${{ github.run_attempt }}
+      - run: cmp host-result.json phone-result.json
   remote-phone:
     needs: deploy
     runs-on: ubuntu-latest
@@ -157,7 +222,10 @@ jobs:
       actions: read
     steps:
       - uses: actions/checkout@v4
-      - run: npm install --no-save --ignore-scripts playwright-core@1.55.0 jsqr@1.4.0 pngjs@7.0.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Wait for other runner's QR
         env:
           GH_TOKEN: ${{ github.token }}
@@ -171,3 +239,9 @@ jobs:
         with:
           name: party-invite-${{ github.run_attempt }}
       - run: node remote-test.cjs phone
+      - uses: actions/upload-artifact@v4
+        with:
+          name: party-result-${{ github.run_attempt }}
+          path: phone-result.json
+          if-no-files-found: error
+          retention-days: 1

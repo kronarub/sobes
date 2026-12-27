@@ -1,0 +1,11 @@
+/node_modules/
+/assets/
+/backup.mjs
+/public/
+/test-results/
+/tmp/
+/host.log
+/invite.txt
+/invite.tmp
+/host-result.json
+/phone-result.json

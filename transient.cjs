@@ -20,7 +20,9 @@ let phase='setup';
     for(const [key,field] of [['__METERED_APP__','meteredApp'],['__METERED_TURN_API_KEY__','meteredKey']])
      html=html.replace(key,original.split("const "+field+"='")[1].split("'")[0]);
     // Only the test page can drop one signaling path's application messages.
-    html=html.replace('if(!alive()||typeof raw', 'if(window.mute===prefix||!alive()||typeof raw');
+    const marker='if(!alive()||typeof raw';
+    assert.equal(html.split(marker).length,2,'Expected one message handler');
+    html=html.replace(marker,'if(window.mute===prefix){window.dropped++;return}'+marker);
     await r.fulfill({response,body:html});
    });
    await p.addInitScript(()=>{
@@ -72,8 +74,9 @@ let phase='setup';
   console.log('Firefox host and Chrome phone through TURN survived 226ms and 310ms disconnects');
   phase='channel switch';
   const start=Date.now();
-  await phone.evaluate(prefix=>window.mute=prefix,original.includes('Nostr')?'nostr-':'alt-');
+  await phone.evaluate(prefix=>{window.dropped=0;window.mute=prefix},original.includes('Nostr')?'nostr-':'alt-');
   await phone.waitForFunction(()=>JSON.parse(localStorage.getItem('sobes:network:v1')||'[]').some(row=>row[4].endsWith('.switched')),null,{timeout:13000});
+  assert(await phone.evaluate(()=>window.dropped>0),'No messages suppressed on the original channel');
   console.log('Live channel switched in',Date.now()-start,'ms');
   assert.equal(await phone.inputValue('#ice-input'),draft);
   assert.equal(await host.locator('.roster .person').count(),3);

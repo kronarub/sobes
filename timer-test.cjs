@@ -1,16 +1,15 @@
 const assert=require('node:assert/strict');
-const {chromium}=require('playwright-core');
-const path=require('node:path');
+const {launch,openGame,freeze}=require('./test-support.cjs');
 (async()=>{
-  const browser=await chromium.launch({channel:'chrome'});
+  const browser=await launch();
   try{
     const p=await browser.newPage({viewport:{width:360,height:740}});
     p.setDefaultTimeout(12000);
     const errors=[];
+    if(process.env.TRACE_DIR)await p.context().tracing.start({screenshots:true,snapshots:true});
     p.on('pageerror',err=>errors.push(err.name));
-    const url=process.env.LIVE_SITE||require('node:url').pathToFileURL(path.resolve('index.html')).href;
-    await p.clock.install();
-    await p.goto(url);
+    await freeze(p);
+    await openGame(p);
     await p.click('#btn-start-demo');
     await p.click('[data-timer="60"]');
     await p.click('#btn-start-game');
@@ -25,7 +24,7 @@ const path=require('node:path');
     await p.waitForSelector('#ice-input');
     assert.equal(await p.inputValue('#ice-input'),'Никто больше не украдёт мою кружку');
     const left=parseInt(await p.textContent('[data-clock]'));
-    assert(left>0&&left<=40,'Expected 1–40 seconds after resume, got '+left);
+    assert.equal(left,39);
     console.log('Reload kept demo draft and remaining time');
     await p.clock.fastForward(45000);
     await p.waitForSelector('.ph-compose');
@@ -33,7 +32,7 @@ const path=require('node:path');
     const before=parseInt(await p.textContent('[data-clock]'));
     await p.reload();
     const recovered=await p.textContent('.paused [data-clock]');
-    assert(Math.abs(parseInt(recovered)-before)<=1);
+    assert.equal(parseInt(recovered),before);
     await p.clock.fastForward(90000);
     assert.equal(await p.textContent('.paused [data-clock]'),recovered);
     await p.click('#btn-resume');
@@ -55,7 +54,7 @@ const path=require('node:path');
     // browser takes a final millisecond snapshot on pagehide.
     await p.clock.fastForward(3400);
     const revealLeft=await clock();
-    assert(revealLeft>0&&revealLeft<=5);
+    assert.equal(revealLeft,5);
     await p.reload();
     await p.waitForSelector('.paused');
     const pausedLeft=await clock();
@@ -64,7 +63,7 @@ const path=require('node:path');
     assert.equal(await clock(),pausedLeft);
     assert.deepEqual(await p.locator('.vt-answer').allTextContents(),tally);
     await p.click('#btn-resume');
-    await p.clock.fastForward((pausedLeft-1)*1000);
+    await p.clock.runFor((pausedLeft-1)*1000);
     assert.equal(await clock(),1);
     await p.clock.fastForward(1100);
     await p.locator('.vt-ribbon').filter({hasText:'Голосование 2 / 3'}).waitFor();
@@ -135,5 +134,8 @@ const path=require('node:path');
     assert.equal(await p.getAttribute('#btn-mute','aria-pressed'),'false');
     assert.deepEqual(errors,[]);
     console.log('Storage denied: demo still playable');
+  }catch(err){
+    if(process.env.TRACE_DIR)await browser.contexts()[0]?.tracing.stop({path:process.env.TRACE_DIR+'/timer.zip'});
+    throw err;
   }finally{await browser.close()}
 })().catch(err=>{console.error(err.name,err.stack?.match(/timer-test.cjs:\d+/)?.[0],err.name==='AssertionError'?err.message:'');process.exitCode=1});

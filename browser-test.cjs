@@ -37,6 +37,7 @@ const server=http.createServer((req,res)=>{
             super({...options,iceServers,iceTransportPolicy:'relay'});
             const stats={servers:iceServers.length,relay:0,remote:false,state:'new',remoteRelay:false};
             (window.rtcStats ||= []).push(stats);
+            (window.connectionsForTest ||= []).push(this);
             this.addEventListener('icecandidate',e=>{if(e.candidate?.type==='relay')stats.relay++});
             this.addEventListener('signalingstatechange',()=>{if(this.remoteDescription){stats.remote=true;stats.remoteRelay=this.remoteDescription.sdp.includes('typ relay')}});
             this.addEventListener('connectionstatechange',()=>{stats.state=this.connectionState});
@@ -45,7 +46,6 @@ const server=http.createServer((req,res)=>{
       });
       continue;
     }
-    p.on('console',m=>{if(m.type()==='error')console.log(m.text().slice(0,200))});
   }
   try{
     if(process.env.NOSTR){
@@ -121,6 +121,21 @@ const server=http.createServer((req,res)=>{
       assert((await host.innerText('.roster')).includes('Nostr'));
       console.log('PeerJS and MQTT unavailable, joined via Nostr');
     }
+    if(process.env.RELAY_SITE){
+      for(const page of [host,phone])await page.waitForFunction(async()=>{
+        for(const connection of window.connectionsForTest||[]){
+          if(connection.connectionState!=='connected')continue;
+          const stats=await connection.getStats();
+          for(const row of stats.values()){
+            if(row.type!=='transport'||!row.selectedCandidatePairId)continue;
+            const pair=stats.get(row.selectedCandidatePairId);
+            if(pair?.state==='succeeded'&&stats.get(pair.localCandidateId)?.candidateType==='relay')return true;
+          }
+        }
+        return false;
+      });
+      console.log('Selected TURN pairs verified on both screens');
+    }
     console.log('Connected via WebRTC');
     await host.click('#btn-start-game');
     for(let round=1;round<=3;round++){
@@ -174,8 +189,5 @@ const server=http.createServer((req,res)=>{
     await phone.getByText(/Версии отличаются/).first().waitFor();
     console.log('Mismatched invitation detected');
     assert.deepEqual(errors,[]);
-  }catch(e){
-    for(const p of [host,phone])console.log((await p.locator('body').innerText()).slice(0,600));
-    throw e;
   }finally{for(const p of [host,phone])console.log('ICE stats',JSON.stringify(await p.evaluate(()=>window.rtcStats?.slice(-10))));await browser.close()}
-})().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>server.close());
+})().catch(err=>{console.error(err.name,err.stack?.match(/browser-test.cjs:\d+/)?.[0]);process.exitCode=1}).finally(()=>server.close());

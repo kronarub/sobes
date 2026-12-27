@@ -399,7 +399,7 @@ body:has(.vt-papers){overflow-x:clip}
   </dialog>
   <main id="app-root"></main>
 
-<script>
+<script id="game">
 (() => {
   'use strict';
 
@@ -2704,9 +2704,16 @@ body:has(.vt-papers){overflow-x:clip}
     const lookup=new Map([...getMyBank(),...myQuestions()].map(w=>[w.id,w]));
     if(queued||!fits([...arr,wordId].map(k=>lookup.get(k))))return;
     const from=motionOK()?source?.getBoundingClientRect():null;
+    const restoreFocus=source===document.activeElement;
     arr.push(wordId);
     SFX.chipAdd();
     render();
+    if(restoreFocus){
+      const chips=Array.from(document.querySelectorAll('[data-bank-id]'));
+      const index=chips.findIndex(el=>el.dataset.bankId===wordId);
+      const next=chips.slice(index).find(el=>!el.disabled)||chips.slice(0,index).reverse().find(el=>!el.disabled);
+      (next||document.getElementById('btn-submit-resp'))?.focus({preventScroll:true});
+    }
     flyWord(from,document.querySelector('.ph-active [data-tray-idx]:last-child'));
   }
 
@@ -3305,7 +3312,7 @@ body:has(.vt-papers){overflow-x:clip}
         <div style="display:flex;justify-content:space-between"><b>Из вопроса</b><span>Слов ${wordCount(tiles)}/10 · плиток ${active.length}/20</span></div>
         <div style="display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 12px">${questions.map(w=>chip(w.id)).join('')}</div>
         <b>Из ответов</b>
-        <div id="word-bank" aria-label="Из ответов">${available.map(key=>chip(key)).join('')}</div>
+        <div id="word-bank" role="group" aria-label="Из ответов">${available.map(key=>chip(key)).join('')}</div>
         <div class="ph-tools">
           <button type="button" id="btn-shuffle-bank" ${available.length<2?'disabled':''}>Перемешать</button>
           <button type="button" id="btn-sort-bank" aria-label="По алфавиту" ${available.length<2?'disabled':''}>А–Я</button>
@@ -3743,7 +3750,6 @@ body:has(.vt-papers){overflow-x:clip}
   }
 
 
-  // Initial render
   window.addEventListener('DOMContentLoaded', () => {
     setupLog();setupBuild();
     for(const event of ['pointerdown','keydown','click'])document.addEventListener(event,unlockAudio,true);

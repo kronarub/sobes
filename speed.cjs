@@ -36,7 +36,10 @@ let phase='setup';
   const ready=async()=>{
    await phone.getByText('Ты в игре',{exact:true}).waitFor();
    await host.locator('.roster small').filter({hasText:channel}).waitFor();
-   console.log(channel,phase,Date.now()-t,'ms');
+   const ms=Date.now()-t;
+   console.log(channel,phase,ms,'ms');
+   if(process.env.GITHUB_STEP_SUMMARY)fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,
+     '- '+channel+' / '+phase+' — '+ms+' ms\n');
    assert.equal(await host.locator('.roster .person').count(),1);
   };
   phase='join';let t=Date.now();await phone.tap('#btn-join-game');await ready();

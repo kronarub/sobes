@@ -50,16 +50,25 @@ async function resumeGame(host,phone){
   await host.click('#btn-resume:enabled');
   await phone.locator('.paused').waitFor({state:'hidden'});
 }
-async function closedTabs(browser,url){
+const {checkBuild}=require('./test-support.cjs');
+async function open(page,url){
+  await page.goto(url);
+  if(process.env.LIVE_SITE)await checkBuild(page);
+}
+async function closedTabs(browser,url,errors){
   const profile=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'sobes-host-'));
   const launch=()=>chromium.launchPersistentContext(profile,{channel:'chrome'});
   let screen=await launch();
   const mobile=await browser.newContext({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
   const stranger=await browser.newContext();
-  for(const ctx of [screen,mobile,stranger])ctx.setDefaultTimeout(45000);
+  const monitor=ctx=>{
+    ctx.setDefaultTimeout(45000);
+    ctx.on('weberror',error=>errors.push(error.error().name));
+  };
+  for(const ctx of [screen,mobile,stranger])monitor(ctx);
   try{
     let h=await screen.newPage(),p=await mobile.newPage();
-    await h.goto(url);
+    await open(h,url);
     await h.click('#btn-create-host');
     await h.waitForSelector('#btn-copy-link:enabled');
     const link=await h.getAttribute('#btn-copy-link','data-url');
@@ -71,7 +80,7 @@ async function closedTabs(browser,url){
     assert(await h.isDisabled('#check-turn'));
     assert.equal(await h.getAttribute('#check-turn','aria-busy'),'true');
     for(let i=0;i<2;i++)await h.click('#btn-add-bot');
-    await p.goto(link);
+    await open(p,link);
     // Drop decoded snapshots only. Keep the actual data channel, PING and PONG alive.
     await p.evaluate(()=>{
       const connect=Peer.prototype.connect;
@@ -151,7 +160,7 @@ async function closedTabs(browser,url){
     await p.close();
     for(const name of ['Новичок',player]){
       const other=await stranger.newPage();
-      await other.goto(link);
+      await open(other,link);
       await other.fill('#input-join-name',name);
       await other.click('#btn-join-game');
       await other.locator('.err').filter({hasText:'Игра уже идёт'}).waitFor();
@@ -161,7 +170,7 @@ async function closedTabs(browser,url){
     }
     console.log('Late entry denied, including the disconnected player’s exact name');
     p=await mobile.newPage();
-    await p.goto(link);
+    await open(p,link);
     await p.waitForSelector('#ice-input');
     assert.equal(await p.inputValue('#ice-input'),draft);
     assert.equal(await p.innerText('.ph-ice h2'),prompt);
@@ -180,13 +189,13 @@ async function closedTabs(browser,url){
     await h.close();
     await screen.close();
     screen=await launch();
-    screen.setDefaultTimeout(45000);
+    monitor(screen);
     h=await screen.newPage();
     await h.clock.install();
-    await h.goto(url);
+    await open(h,url);
     await h.click('[data-resume]');
     p=await mobile.newPage();
-    await p.goto(url);
+    await open(p,url);
     await p.evaluate(()=>{
       const connect=Peer.prototype.connect;
       Peer.prototype.connect=function(...args){
@@ -234,14 +243,14 @@ async function closedTabs(browser,url){
 }
 
 async function run(host,phone,url) {
-  await host.goto(url);
+  await open(host,url);
   await host.click('#btn-create-host');
   await host.locator('#btn-copy-link:enabled').waitFor();
   const link=await host.getAttribute('#btn-copy-link','data-url');
   assert.equal(new URL(link).searchParams.has('via'),false,'Expected real PeerJS');
   await host.click('[data-timer="0"]');
   for(let n=0;n<2;n++)await host.click('#btn-add-bot');
-  await phone.goto(link);
+  await open(phone,link);
   await phone.fill('#input-join-name',player);
   await phone.tap('#btn-join-game');
   await roster(host);
@@ -364,21 +373,21 @@ async function run(host,phone,url) {
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const browser=await chromium.launch({channel:'chrome'});
   try{
-    await closedTabs(browser,process.env.LIVE_SITE || 'http://127.0.0.1:'+server.address().port+'/');
+    const errors=[];
+    await closedTabs(browser,process.env.LIVE_SITE || 'http://127.0.0.1:'+server.address().port+'/',errors);
+    assert.deepEqual(errors,[]);
     const host=await browser.newPage();
     const phone=await browser.newPage({viewport:{width:375,height:812},isMobile:true,hasTouch:true});
-    const errors=[];
     for(const p of [host,phone]){
       p.setDefaultTimeout(45000);
-      p.on('pageerror',err=>errors.push(err.message));
+      p.on('pageerror',err=>errors.push(err.name));
     }
     try{
       await run(host,phone,process.env.LIVE_SITE || 'http://127.0.0.1:'+server.address().port+'/');
       assert.deepEqual(errors,[]);
     }catch(err){
-      for(const p of [host,phone])console.log((await p.locator('body').innerText()).slice(0,600));
       console.log('Browser error count:',errors.length);
       throw err;
     }
   }finally{await browser.close()}
-})().catch(err=>{console.error(err);process.exitCode=1}).finally(()=>server.close());
+})().catch(err=>{console.error(err.name,err.stack?.match(/recovery-test.cjs:\d+/)?.[0]);process.exitCode=1}).finally(()=>server.close());

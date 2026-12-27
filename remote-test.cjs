@@ -6,10 +6,22 @@ const {PNG}=require('pngjs');
 const jsQR=require('jsqr');
 const assert=require('node:assert/strict');
 const site='https://kronarub.github.io/sobes/';
+const {checkBuild}=require('./test-support.cjs');
+async function saveBoard(p,file){
+  const board=await p.locator('.vt-line').evaluateAll(lines=>lines.map(line=>[
+    line.querySelector('.vt-who strong').textContent.replace(/ \(ты\)$/,''),
+    line.querySelector('.vt-rank').textContent,
+    line.querySelector('.vt-score').textContent,
+    line.querySelector('.vt-gain').textContent
+  ]));
+  assert.equal(board.length,3);
+  fs.writeFileSync(file,JSON.stringify(board));
+}
 const hosting=process.argv[2]==='host';
 let step='open';
 async function host(p){
   await p.goto(site+'?build='+process.env.GITHUB_SHA);
+  await checkBuild(p);
   await p.click('#btn-create-host');
   await p.click('[data-timer="0"]');
   await p.click('#btn-add-bot');
@@ -42,13 +54,16 @@ async function runHost(p){
   await p.waitForSelector('#btn-next-round');
   await p.getByText('Пульт 2',{exact:true}).waitFor();
   console.log('All three duels tallied once');
-  await p.waitForTimeout(3000);
+  await saveBoard(p,'host-result.json');
+  await p.click('#btn-pause');
+  await p.waitForSelector('[data-sync=ok]');
 }
 async function phone(p){
   const u=new URL(fs.readFileSync('invite.txt','utf8').trim());
   assert.equal(u.origin+u.pathname,site);
   assert(/^[A-Z0-9]{4}$/.test(u.searchParams.get('room')));
   await p.goto(u.href);
+  await checkBuild(p);
   await p.fill('#input-join-name','Пульт 2');
   await p.tap('#btn-join-game');
   step='join remote host';
@@ -72,7 +87,8 @@ async function phone(p){
   }
   step='vote';
   await p.locator('[data-vote-target]').first().tap();
-  await p.waitForSelector('.vt-ranking');
+  await p.waitForSelector('.paused .vt-ranking');
+  await saveBoard(p,'phone-result.json');
   assert.equal(await p.locator('.vt-line').count(),3);
   console.log('Remote answers, vote and results received');
 }

@@ -15,7 +15,6 @@ jobs:
         with:
           node-version: 22
       - run: sh bundle.sh
-      - run: node timer-test.cjs
       - run: node recovery-test.cjs
 
   blocked-signaling:

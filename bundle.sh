@@ -1,5 +1,5 @@
 set -eu
-npm install --no-save --ignore-scripts playwright-core@1.55.0 esbuild@0.25.12 trystero@0.21.0 peerjs@1.5.4 qrcodejs@1.0.0 @fontsource-variable/onest@5
+npm ci --ignore-scripts --no-audit --no-fund
 # Trystero 0.21 warms 20 RTCPeerConnections per strategy even in empty
 # rooms. Allocate on demand, and allow time for both endpoints to gather
 # TURN candidates before pruning an outstanding offer.
@@ -14,7 +14,7 @@ for(const [before,after] of [
   ['announceIntervals[clientId] * 0.9','Math.max(14000, announceIntervals[clientId] * 0.9)']
 ]){
   if(src.includes(after))continue;
-  if(!src.includes(before))throw Error('Check Trystero strategy before bundling');
+  if(src.split(before).length!==2)throw Error('Check Trystero strategy before bundling');
   src=src.replace(before,after);
 }
 // Several broker announcements may arrive in the same tick when a phone
@@ -39,7 +39,9 @@ if(!src.includes('const gatheringOffers =')){
   src=src.replace('const pendingOffers = {}','const pendingOffers = {}; const gatheringOffers = new Set(); let retired = false')
     .replace('delete occupiedRooms[appId][roomId]', 'retired = true; delete occupiedRooms[appId][roomId]')
     .replace('if (peerId === selfId || connectedPeers[peerId])','if (retired || peerId === selfId || connectedPeers[peerId])')
-  if(!src.includes('let retired = false')||!src.includes('retired = true'))throw Error('Missing room cleanup')
+  for(const marker of ['let retired = false','retired = true','if (retired || peerId === selfId || connectedPeers[peerId])']){
+    if(src.split(marker).length!==2)throw Error('Check room cleanup patch: '+marker);
+  }
 }
 fs.writeFileSync(path,src);
 // Non-trickle SDP: send once relay candidates are ready instead of waiting
@@ -77,7 +79,7 @@ for(const [before,after] of [
   ['data: d => handleData(id, d)','data: d => peerMap[id] === peer && handleData(id, d)']
 ]){
   if(room.includes(after))continue;
-  if(!room.includes(before))throw Error('Check Trystero room callbacks before bundling');
+  if(room.split(before).length!==2)throw Error('Check Trystero room callbacks before bundling');
   room=room.replace(before,after);
 }
 fs.writeFileSync(roomPath,room);
