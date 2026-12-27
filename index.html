@@ -320,6 +320,8 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
 @keyframes glint{0%,54%,100%{transform:scale(.94)}72%{transform:scale(1.19) rotate(16deg)}}
 .boss{cursor:pointer;touch-action:manipulation}
 [data-urgent]{background:#ae271c!important;color:white!important}
+/* Keep tilted papers inside the viewport, including long answers. */
+body:has(.vt-papers){overflow-x:clip}
 .vt-paper{position:relative;background-image:repeating-linear-gradient(transparent 0 29px,#382f6010 29px 30px)}
 .vt-answer{line-height:1.55}
 .vt-cut{display:inline;padding:.015em .085em;border-radius:.06em;background:var(--slip);box-decoration-break:clone;-webkit-box-decoration-break:clone}
@@ -328,6 +330,14 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
 .vt-paper .vt-stamp{background:var(--paper);color:#ac3218;transform:rotate(-7deg);border-width:4px}
 .ph-wait h2{display:inline-block;padding:.22em .55em;color:#156140;transform:rotate(-4deg);border-width:5px}
 .vt-paper header strong{overflow-wrap:anywhere}
+@media(min-width:761px) and (max-width:970px){
+  .vt-paper{padding:14px}
+  .vt-paper header,.vt-paper footer{gap:7px;font-size:15px}
+  .vt-paper header{flex-wrap:wrap}
+  .vt-paper header strong{flex:1;min-width:5em}
+  .vt-paper .vt-stamp{font-size:12px}
+  .vt-letter{width:32px;height:32px;font-size:17px}
+}
 .vt-paper .vt-stamp{padding:.32em .45em}
 .vt-view:not(.vt-board) .vt-paper:before{content:"";position:absolute;left:45%;top:-9px;width:50px;height:15px;transform:rotate(4deg);background:#ffd878cf;border:1px solid #d5984585}
 .vt-view .vt-paper:nth-child(2):before{transform:rotate(-6deg)}
@@ -2896,7 +2906,7 @@ button[aria-busy=true]{cursor:wait;opacity:.76;pointer-events:none}
       run('.vt-paper header strong',slide,225,0,68);
       run('.vt-paper footer',slide,240,74,45);
       run('.vt-paper footer b',pop,205,126,40);
-      run('.vt-stamp',press,265,155);
+      run('.vt-stamp',[{scale:'1.45',rotate:'10deg',opacity:0},{scale:'.93',opacity:1,offset:.66},{scale:'1'}],265,155);
       run('.vt-best',[{translate:'0 0'},{translate:'0 4px'},{translate:'0 -4px'},{translate:'0 0'}],240,230);
     }
   }
