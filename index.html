@@ -98,7 +98,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
 }
 @media(max-width:680px){
   #app-root,.nav{width:92%}.hero{width:100%;grid-template-columns:60% 40%;margin-bottom:22px}
-  .hero h1{font-size:15vw;margin:7px 0 12px}.intro p{font-size:15px;max-width:260px;line-height:1.25}
+  .hero h1{font-size:13.6vw;white-space:nowrap;margin:7px 0 12px}.intro p{font-size:15px;max-width:260px;line-height:1.25}
   .intro p br{display:none}.tilted{font-size:10px;letter-spacing:.025em;padding:6px 8px}
   .links{gap:12px}.links button{font-size:13px;gap:5px}.brand{font-size:20px;gap:6px}
   .actions{grid-template-columns:1fr}.enter{order:-1}.enter,.launch{gap:14px}.launch p br{display:none}
@@ -106,7 +106,7 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
   .win-btn.go{min-height:51px;font-size:17px}.lobby-head{gap:12px}.roster{grid-template-columns:1fr}.timers{gap:6px}.timers button{font-size:13px}
   .art .boss{width:113%;max-width:113%;margin-left:-10%}.try{margin:16px auto}
 }
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
 .ph-panel{width:100%;max-width:560px;margin:0 auto 12px;color:var(--ink);background:var(--paper);border:2px solid currentColor;border-radius:22px;box-shadow:4px 5px 0 var(--ink);overflow:clip;line-height:1.28;text-align:left;overflow-wrap:anywhere}
 .ph-panel,.ph-panel *{box-sizing:border-box}
 .ph-panel button{cursor:pointer;touch-action:manipulation;user-select:none;line-height:1.16;font-family:inherit}
@@ -361,6 +361,44 @@ body:has(.vt-papers){overflow-x:clip}
   .vt-view:not(.vt-board) .vt-paper:before{height:10px;width:38px;top:-6px}
   .vt-paper .vt-stamp{font-size:11px}
 }
+/* Motion follows the device unless the player selects a local override. */
+html[data-motion=off] *{animation:none!important;transition:none!important}
+#btn-motion,#pad-motion{color:var(--ink);font-weight:800}
+#btn-motion svg,#pad-motion svg{background:var(--lime);border-radius:8px;border:2px solid;padding:2px}
+html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
+#pad-motion svg{border:0}
+.pad-head #pad-motion{flex:none}
+@media(max-width:540px){
+  .links{gap:9px}
+  .links #how{font-size:0;gap:0;min-width:32px;justify-content:center}
+  .links #btn-motion{gap:4px;font-size:12px}
+  .links #btn-motion svg{width:21px;height:21px}
+}
+@media(max-width:350px){
+  .brand{font-size:17px;gap:3px}
+  .links{gap:6px}
+}
+#motion-dialog{width:min(420px,92vw)}
+#motion-dialog label{display:flex;align-items:center;gap:10px;font-weight:750;min-height:44px;cursor:pointer}
+#motion-dialog input{width:20px;height:20px;accent-color:var(--ink);margin:0}
+#motion-dialog p{margin:12px 0;font-size:15px}
+#motion-dialog button{width:100%;margin-top:12px}
+#motion-dialog form button{box-shadow:none;background:var(--paper)}
+/* A tabbed file and a stamped sheet travel on separate tracks. */
+.cue-file{position:fixed;inset:0;overflow:hidden;pointer-events:none;z-index:45;display:grid;place-items:center;isolation:isolate}
+.cue-file .wash{position:absolute;inset:0;background:#1b193074;z-index:-1}
+.folder{--edge:clamp(2px,.28vw,4px);position:relative;width:min(80vw,105vh,810px);aspect-ratio:2.55;border:var(--edge) solid;border-radius:0 4% 4% 4% / 0 10% 10% 10%;background:var(--tone);box-shadow:6px 9px var(--ink);container-type:inline-size}
+.folder:before{content:'';position:absolute;bottom:100%;left:calc(-1 * var(--edge));width:39%;height:13%;background:var(--tone);border:var(--edge) solid;border-bottom:0;border-radius:15px 26px 0 0}
+.file-sheet{position:absolute;inset:5% 2.5% 7%;background:var(--paper);border:var(--edge) solid;border-radius:2cqw;box-shadow:0 1.25cqw var(--ink);display:flex;align-items:center;justify-content:space-between;padding:1cqw 3cqw 1cqw 1cqw;background-image:repeating-linear-gradient(transparent 0 4.8cqw,#1b19301a 4.8cqw 5cqw)}
+.file-sheet .boss{width:36%;margin:0}
+.file-sheet .imprint{width:62%;font-weight:950}
+.imprint small{font-size:2.7cqw;letter-spacing:.1em;display:inline-block;padding:.35cqw 1.5cqw;border:var(--edge) solid;background:var(--tone);border-radius:1cqw;margin:0 0 2cqw}
+.imprint strong{display:block;font:950 7.1cqw/1 Onest,Arial,sans-serif;letter-spacing:-.05em;white-space:nowrap;transform-origin:40% 40%}
+.file-seal{position:absolute;right:4%;bottom:-12%;background:var(--lime);border:.6cqw solid;border-radius:50%;width:14cqw;aspect-ratio:1;display:grid;place-items:center;box-shadow:.6cqw .65cqw var(--ink);transform:rotate(-12deg)}
+.file-seal svg{width:72%}
+@keyframes hurry{0%,100%{translate:-2% 0;rotate:-2deg}48%{translate:3% -3%;rotate:3deg}}
+.art .boss{animation:hurry 2.6s ease-in-out infinite}
+@media(max-width:720px){.art .boss{animation-duration:3.2s}}
 </style>
 </head>
 <body>
@@ -368,8 +406,17 @@ body:has(.vt-papers){overflow-x:clip}
 
   <nav class="nav">
     <button class="brand" id="btn-home-nav" aria-label="Собес, в главное меню"></button>
-    <div class="links"><button id="how">Как играть</button><button id="btn-mute" aria-label="Звук"></button></div>
+    <div class="links"><button id="how" aria-label="Как играть">Как играть</button><button id="btn-motion" aria-haspopup="dialog">Анимации</button><button id="btn-mute" aria-label="Звук"></button></div>
   </nav>
+  <dialog id="motion-dialog" aria-labelledby="motion-title">
+    <h2 id="motion-title">Анимации</h2>
+    <p id="motion-status" role="status"></p>
+    <label><input type="radio" name="motion" value="system">Как в системе</label>
+    <label><input type="radio" name="motion" value="on">Всегда включены</label>
+    <label><input type="radio" name="motion" value="off">Выключены</label>
+    <button class="win-btn go" id="preview-motion">Показать переход</button>
+    <form method="dialog"><button class="win-btn">Готово</button></form>
+  </dialog>
   <dialog id="rules">
     <h2>Как играть</h2>
     <p>Один общий экран и по телефону у каждого игрока. Ведущий тоже может играть с телефона.</p>
@@ -2811,8 +2858,90 @@ body:has(.vt-papers){overflow-x:clip}
   // The host and phone replace their DOM on every snapshot. Reuse the
   // scene's start time across snapshots, including immediate bot updates.
   let scene=null;
-  const motionOK=()=>!document.hidden && !!window.Element?.prototype.animate &&
-    !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const deviceMotion=window.matchMedia?.('(prefers-reduced-motion: reduce)');
+  let motionMode='system';
+  try{
+    const saved=localStorage.getItem('sobes.motion');
+    if(saved==='on'||saved==='off')motionMode=saved;
+  }catch{}
+  const motionEnabled=()=>motionMode==='system'?!deviceMotion?.matches:motionMode==='on';
+  const motionOK=()=>!document.hidden&&!!window.Element?.prototype.animate&&motionEnabled();
+  function dismissFile(){
+    document.querySelector('.cue-file')?.remove();
+  }
+  function applyMotion(){
+    const enabled=motionEnabled();
+    document.documentElement.dataset.motion=enabled?'on':'off';
+    if(!enabled){
+      dismissFile();
+      document.querySelectorAll('.fx-layer').forEach(el=>el.remove());
+      document.getElementById('app-root').getAnimations?.({subtree:true}).forEach(a=>a.cancel());
+    }
+    const label='Анимации '+(enabled?'включены':'выключены');
+    for(const button of document.querySelectorAll('#btn-motion,#pad-motion')){
+      button.title=label;
+      button.setAttribute('aria-label',label+'. Настройки');
+    }
+    document.getElementById('motion-status').textContent=label+' на этом устройстве.';
+    document.getElementById('preview-motion').disabled=!enabled;
+  }
+  function bindMotion(button){
+    if(!button)return;
+    const label=button.id==='btn-motion'?'Анимации':'';
+    button.innerHTML='<svg aria-hidden="true" width="25" height="25" viewBox="0 0 24 24" fill="currentColor"><path d="M9 3v18l13-9Z"/><path d="M2 7h4M0 12h6M2 17h4" stroke="currentColor" stroke-width="2"/></svg>'+label;
+    button.title='Анимации '+(motionEnabled()?'включены':'выключены');
+    button.setAttribute('aria-label',button.title+'. Настройки');
+    button.onclick=()=>document.getElementById('motion-dialog').showModal();
+  }
+  function setupMotion(){
+    const dialog=document.getElementById('motion-dialog');
+    bindMotion(document.getElementById('btn-motion'));
+    for(const option of dialog.querySelectorAll('input')){
+      option.checked=option.value===motionMode;
+      option.onchange=()=>{
+        motionMode=option.value;
+        try{localStorage.setItem('sobes.motion',motionMode)}catch{}
+        applyMotion();
+      };
+    }
+    applyMotion();
+    deviceMotion?.addEventListener?.('change',applyMotion);
+    document.getElementById('preview-motion').onclick=()=>{
+      dialog.close();
+      showFile('Раунд 1','Разминка','var(--lilac)',true);
+    };
+    for(const type of ['pointerdown','keydown','visibilitychange'])document.addEventListener(type,dismissFile,true);
+  }
+
+  function showFile(label,title,tone,preview=false){
+    if(!motionOK()||document.querySelector('dialog[open]'))return;
+    dismissFile();
+    const layer=document.createElement('div');
+    layer.className='cue-file';
+    layer.setAttribute('aria-hidden','true');
+    layer.style.setProperty('--tone',tone);
+    layer.innerHTML=`<div class="wash"></div><div class="folder">
+      <div class="file-sheet">${getMascotSVG(135)}
+        <div class="imprint"><small>${escapeHtml(label)}</small><strong>${escapeHtml(title)}</strong></div>
+      </div>
+      <div class="file-seal"><svg viewBox="0 0 48 48"><path d="M8 26l10 10L40 12" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+    </div>`;
+    document.body.append(layer);
+    const total=preview?2150:1280;
+    const part=selector=>layer.querySelector(selector);
+    const flight=part('.folder').animate([
+      {transform:'translateX(-125vw) rotate(-17deg)',easing:'cubic-bezier(.15,.83,.3,1)'},
+      {transform:'translateX(2vw) rotate(2deg)',offset:300/total},
+      {transform:'translateX(0) rotate(-3deg)',offset:440/total},
+      {transform:'translateX(-1vw) rotate(-2deg)',offset:1-300/total,easing:'cubic-bezier(.65,0,.94,.46)'},
+      {transform:'translateX(125vw) rotate(12deg)'}
+    ],{duration:total,fill:'both'});
+    part('.wash').animate([{opacity:0},{opacity:1,offset:.21},{opacity:1,offset:.75},{opacity:0}],{duration:total,fill:'both'});
+    play(part('.file-sheet'),[{translate:'0 -64vh',rotate:'11deg'},{translate:'0 1vh',rotate:'-2deg',offset:.8},{translate:'0 0',rotate:'0deg'}],340,115);
+    play(part('strong'),press,280,310);
+    play(part('.file-seal'),[{scale:'3.8',rotate:'-33deg',opacity:0},{scale:'.78',opacity:1,offset:.68},{scale:'1.14',offset:.84},{scale:'1'}],355,460);
+    flight.onfinish=flight.oncancel=()=>layer.remove();
+  }
   function play(el,frames,duration,delay=0,age=0){
     if(!el||age>=duration+delay||!motionOK())return;
     return el.animate(frames,{duration,delay:delay-age,fill:'backwards',easing:'cubic-bezier(.22,.72,.26,1)'});
@@ -2879,6 +3008,14 @@ body:has(.vt-papers){overflow-x:clip}
     };
     if(changed){
       document.querySelectorAll('.fx-layer').forEach(el=>el.remove());
+      dismissFile();
+      if(entering&&mode!=='landing'){
+        const round='Раунд '+g.round;
+        if(g.phase==='icebreaker')showFile(round,g.round===3?'Финал':'Разминка','var(--lilac)');
+        if(g.phase==='response')showFile(round,'Сборка фраз','var(--orange)');
+        if(g.phase==='voting'&&!m?.tallied&&g.currentMatchupIdx===0&&(mode!=='client'||meta?.matchupIdx===0))
+          showFile(round,'Голосуем!','var(--lime)');
+      }
       if(entering&&['icebreaker','response','round_results','final_results'].includes(g.phase))SFX.stage(g.phase);
       else if(entering&&m&&!m.tallied)SFX.deal(m.contenders.length);
       else if(!fresh&&prev.paused!==!!g.paused)SFX.click();
@@ -2906,8 +3043,9 @@ body:has(.vt-papers){overflow-x:clip}
     if(!motionOK()||age>1400)return;
     if(!active){run('.paused,[data-grace]',slide,210);return}
     if(scene.entrance){
-      run('.hero h1,.invite h1',slide,365);
-      run('.hero h1 span',press,360,195);
+      run('.hero .boss',[{translate:'-80% 6%',rotate:'-22deg',opacity:0},{translate:'0 -6%',rotate:'8deg',opacity:1,offset:.66},{translate:'-3% 3%',rotate:'-4deg',offset:.85},{translate:'0 0',rotate:'0deg'}],940);
+      run('.hero h1,.invite h1',[{translate:'0 -110px',rotate:'-13deg',opacity:0},{translate:'0 8px',rotate:'3deg',offset:.72,opacity:1},{translate:'0 0',rotate:'0deg'}],640);
+      run('.hero h1 span',press,470,510);
       run('.launch,.enter,.lobby .sheet',slide,325,35,75);
       run('.stage>.cap,.stage>h2,.ph-stripe',slide,280,0,45);
       run('.stage .boss,.stage:not(.paused) .person .face',pop,320,65,35);
@@ -2915,8 +3053,8 @@ body:has(.vt-papers){overflow-x:clip}
       if(!m?.tallied){
         root.querySelectorAll('.vt-paper').forEach((el,i)=>{
           const sign=i%2?1:-1;
-          play(el,[{translate:sign*18+'px 30px',rotate:sign*5+'deg',opacity:0},
-            {translate:'0 -4px',rotate:-sign+'deg',opacity:1,offset:.73},{translate:'0 0',rotate:'0deg'}],330,55+i*90,age);
+          play(el,[{translate:sign*44+'px 65px',rotate:sign*5+'deg',opacity:0},
+            {translate:'0 -4px',rotate:-sign+'deg',opacity:1,offset:.73},{translate:'0 0',rotate:'0deg'}],530,55+i*135,age);
         });
       }
       run('.vt-banner',slide,335);
@@ -2937,7 +3075,7 @@ body:has(.vt-papers){overflow-x:clip}
       run('.vt-paper header strong',slide,225,0,68);
       run('.vt-paper footer',slide,240,74,45);
       run('.vt-paper footer b',pop,205,126,40);
-      run('.vt-stamp',[{scale:'1.45',rotate:'10deg',opacity:0},{scale:'.93',opacity:1,offset:.66},{scale:'1'}],265,155);
+      run('.vt-stamp',[{scale:'1.45',rotate:'10deg',opacity:0},{scale:'.93',opacity:1,offset:.66},{scale:'1'}],455,220);
       run('.vt-best',[{translate:'0 0'},{translate:'0 4px'},{translate:'0 -4px'},{translate:'0 0'}],240,230);
     }
   }
@@ -2953,9 +3091,9 @@ body:has(.vt-papers){overflow-x:clip}
     field.append(copy);
     const dx=from.x-end.x,dy=from.y-end.y;
     const flight=play(copy,[{translate:dx+'px '+dy+'px',rotate:'-6deg'},
-      {translate:dx*.44+'px '+(dy*.44-22)+'px',rotate:'5deg',offset:.46},{translate:'0 0',rotate:'0deg'}],228);
+      {translate:dx*.44+'px '+(dy*.44-22)+'px',rotate:'5deg',offset:.46},{translate:'0 0',rotate:'0deg'}],390);
     if(flight)flight.onfinish=()=>field.remove();
-    play(to,pop,165,208);
+    play(to,pop,205,340);
   }
 
   function rearrange(change){
@@ -3000,7 +3138,8 @@ body:has(.vt-papers){overflow-x:clip}
       const g=appState.game;
       root.innerHTML = g.paused?pauseView(true):((canPause(g)?'<div class="pause-tools"><button class="win-btn" id="btn-pause">Ⅱ Пауза</button></div>':'')+renderHostView());
     } else {
-      root.innerHTML = `<header class="pad-head"><b>СОБЕС!</b><span>${escapeHtml(appState.myName)} · ${escapeHtml(appState.roomCode)}</span><button aria-label="Звук" id="pad-sound">${soundIcon()}</button></header>`+renderClientView();
+      root.innerHTML = `<header class="pad-head"><b>СОБЕС!</b><span>${escapeHtml(appState.myName)} · ${escapeHtml(appState.roomCode)}</span><button id="pad-motion" aria-haspopup="dialog"></button><button aria-label="Звук" id="pad-sound">${soundIcon()}</button></header>`+renderClientView();
+      bindMotion(document.getElementById('pad-motion'));
       soundButton(document.getElementById('pad-sound'));
       const step=[appState.game.round,appState.game.phase,appState._clientMeta?.myIceAnswersCount,
         appState._clientMeta?.myResponsesCount,appState.game.matchups[0]?.id].join('/');
@@ -3751,7 +3890,7 @@ body:has(.vt-papers){overflow-x:clip}
 
 
   window.addEventListener('DOMContentLoaded', () => {
-    setupLog();setupBuild();
+    setupLog();setupBuild();setupMotion();
     for(const event of ['pointerdown','keydown','click'])document.addEventListener(event,unlockAudio,true);
     document.addEventListener('click',e=>{
       const boss=e.target.closest('.boss');

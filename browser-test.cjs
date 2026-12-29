@@ -93,6 +93,14 @@ const server=http.createServer((req,res)=>{
     await host.click('#build-info');
     if(live)await host.getByText('Открыта актуальная версия.',{exact:true}).waitFor();
     await host.click('#build-dialog form button');
+    if(live){
+      await host.bringToFront();
+      await host.click('#btn-motion');
+      await host.check('#motion-dialog [value=on]');
+      await host.click('#preview-motion');
+      await host.locator('.cue-file strong').filter({hasText:'Разминка'}).waitFor({timeout:3000});
+      console.log('Motion preview visible on build',expected);
+    }
     await host.click('#btn-create-host');
     await host.waitForSelector('#qr-container img:visible, #qr-container canvas:visible');
     const link=await host.getAttribute('#btn-copy-link','data-url');

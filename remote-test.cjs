@@ -1,5 +1,4 @@
-// Two independent GitHub-hosted machines. Only an ephemeral synthetic room
-// invitation is passed between the jobs. No player or TURN keys in logs.
+// Compare synthetic scores on two runners. Never log invitations or keys.
 const {chromium,devices}=require('playwright-core');
 const fs=require('node:fs');
 const {PNG}=require('pngjs');
@@ -8,12 +7,20 @@ const assert=require('node:assert/strict');
 const site='https://kronarub.github.io/sobes/';
 const {checkBuild}=require('./test-support.cjs');
 async function saveBoard(p,file){
-  const board=await p.locator('.vt-line').evaluateAll(lines=>lines.map(line=>[
-    line.querySelector('.vt-who strong').textContent.replace(/ \(ты\)$/,''),
-    line.querySelector('.vt-rank').textContent,
-    line.querySelector('.vt-score').textContent,
-    line.querySelector('.vt-gain').textContent
-  ]));
+  // Pause controls and standings are siblings. Snapshot them together before
+  // the host sees the ACK and closes the data channel.
+  const snapshot=await p.waitForFunction(paused=>{
+    if(paused&&!document.querySelector('.paused.result-pause'))return false;
+    const lines=[...document.querySelectorAll('.vt-ranking .vt-line')];
+    if(!lines.length)return false;
+    return lines.map(line=>[
+      line.querySelector('.vt-who strong').textContent.replace(/ \(ты\)$/,''),
+      line.querySelector('.vt-rank').textContent,
+      line.querySelector('.vt-score').textContent,
+      line.querySelector('.vt-gain').textContent
+    ]);
+  },!hosting);
+  const board=await snapshot.jsonValue();
   assert.equal(board.length,3);
   fs.writeFileSync(file,JSON.stringify(board));
 }
@@ -87,9 +94,8 @@ async function phone(p){
   }
   step='vote';
   await p.locator('[data-vote-target]').first().tap();
-  await p.waitForSelector('.paused .vt-ranking');
+  step='paused standings';
   await saveBoard(p,'phone-result.json');
-  assert.equal(await p.locator('.vt-line').count(),3);
   console.log('Remote answers, vote and results received');
 }
 (async()=>{

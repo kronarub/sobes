@@ -10,6 +10,36 @@ async function demo(p,seconds){
   await p.locator('#ice-input').waitFor();
 }
 
+async function motionSettings(p){
+  await p.emulateMedia({reducedMotion:'reduce'});
+  await openGame(p);
+  const cue=p.locator('.cue-file');
+  await p.click('#btn-motion');
+  assert(await p.isDisabled('#preview-motion'));
+  await p.check('#motion-dialog [value=on]');
+  await p.click('#preview-motion');
+  await p.waitForFunction(()=>{
+    const folder=document.querySelector('.cue-file .folder');
+    if(!folder)return false;
+    const rect=folder.getBoundingClientRect();
+    return rect.left>0&&rect.right<innerWidth&&folder.getAnimations().some(a=>a.playState==='running');
+  });
+  assert.equal(await cue.locator('strong').textContent(),'Разминка');
+  await cue.waitFor({state:'detached'});
+  await p.reload();
+  assert.equal(await p.getAttribute('html','data-motion'),'on');
+  await p.click('#btn-start-demo');
+  await p.click('#btn-start-game');
+  await cue.getByText('Разминка').waitFor();
+  await p.click('#btn-host-skip');
+  await cue.getByText('Сборка фраз').waitFor();
+  await p.click('#btn-motion');
+  await p.check('#motion-dialog [value=off]');
+  await p.click('#motion-dialog form button');
+  await p.click('#btn-host-skip');
+  assert.equal(await cue.count(),0);
+}
+
 async function automatic(p,seconds){
   await freeze(p);
   const motion=seconds===60;
@@ -206,6 +236,7 @@ async function accessibility(p){
   try{
     await run('keyboard',keyboard,320);
     if(process.env.TEST_ENGINE==='webkit')return;
+    await run('motion-settings',motionSettings,320);
     await run('effects',effects);
     for(const seconds of [60,90,120])await run('automatic-'+seconds,p=>automatic(p,seconds));
     await run('accessibility',accessibility);
