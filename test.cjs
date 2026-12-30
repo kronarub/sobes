@@ -39,11 +39,31 @@ for(let n=3;n<=10;n++){
     const peers=Array.from({length:n},(_,i)=>({peer:'peer'+i,playerId:null}));
     peers.forEach((conn,i)=>handleHostIncoming(conn,{type:'JOIN',playerId:'pl_100000'+i,name:'Test'+i,key:'k'.repeat(32)}));
     assert.equal(g.players.length,n);
+    let screen;
+    const viewer=clientConns.tv={peer:'tv',open:true,send(msg){
+      if(msg.type==='STATE_SYNC')screen=structuredClone(msg.payload);
+    }};
+    handleHostIncoming(viewer,{type:'WATCH'});
+    assert(screen.viewer);
+    assert.equal(screen.players.length,n);
+    assert(!screen.players.some(p=>'key' in p||'connId' in p));
+    assert(!('myPrompts' in screen||'myBank' in screen||'myInterviews' in screen));
+    handleHostIncoming(viewer,{type:'JOIN',playerId:'pl_viewer10',name:'Viewer',key:'a'.repeat(32)});
+    assert.equal(g.players.length,n);
+    assert(!viewer.playerId);
     for(let round=1;round<=3;round++){
       if(round===1)startRound(1);
       else advanceResults();
       assert.equal(g.round,round);
       assert.equal(g.phase,'icebreaker');
+      assert.equal(screen.phase,'icebreaker');
+      assert.equal(screen.round,round);
+      const before=g.revision;
+      handleHostIncoming(viewer,{type:'SUBMIT_ICEBREAKER',playerId:peers[0].playerId,slot:0,round,text:'мой кот купил себе завод'});
+      assert.equal(g.revision,before);
+      screen=null;
+      handleHostIncoming(viewer,{type:'PING',revision:-1});
+      assert.equal(screen.revision,before);
       const [voteValue,royalty,bonus]=[[200,40,150],[300,60,200],[450,80,250]][round-1];
       const expected=Object.fromEntries(g.players.map(p=>[p.id,{votePts:0,royaltyPts:0,rainbowPts:0}]));
       const initial=Object.fromEntries(g.players.map(p=>[p.id,p.score]));
@@ -166,6 +186,13 @@ for(let n=3;n<=10;n++){
         checkLocked();
         assert([2,3].includes(m.contenders.length));
         assert(!m.tallied);
+        const ballot=screen.currentMatchup;
+        assert.equal(ballot.id,m.id);
+        assert.equal(ballot.voteCount,0);
+        assert(!('votes' in ballot));
+        assert(ballot.contenders.every(c=>!('playerId' in c||'name' in c||'cuts' in c||'count' in c)));
+        send(viewer,{type:'CAST_VOTE',matchupId:m.id,targetPlayerId:m.contenders[0].playerId});
+        assert.deepEqual(m.votes,{});
         const eligible=id=>m.contenders.length===n||!m.contenders.some(c=>c.playerId===id);
         const voter=peers.find(c=>eligible(c.playerId));
         pausedSend(voter,{type:'CAST_VOTE',matchupId:m.id,targetPlayerId:m.contenders.find(c=>c.playerId!==voter.playerId).playerId});
@@ -181,6 +208,9 @@ for(let n=3;n<=10;n++){
           if(eligible(conn.playerId))expected[target].votePts+=voteValue;
         }
         assert(m.tallied);
+        assert(screen.currentMatchup.tallied);
+        assert.deepEqual(screen.currentMatchup.contenders.map(c=>c.count),
+          m.contenders.map(c=>Object.values(m.votes).filter(v=>v===c.playerId).length));
         checkPoints();
         assert.equal(Object.keys(m.votes).length,n===m.contenders.length?n:n-m.contenders.length);
         assert.equal(g.timeLeft,8);
@@ -195,6 +225,8 @@ for(let n=3;n<=10;n++){
       }
       checkLocked();
       assert.equal(g.phase,round===3?'final_results':'round_results');
+      assert.equal(screen.phase,g.phase);
+      assert.deepEqual(screen.lastRoundDeltas,g.lastRoundDeltas);
       assert.equal(g.timeLeft,round===3?0:12);
       if(round===3){
         advanceResults();

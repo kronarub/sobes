@@ -269,7 +269,10 @@ dialog p{margin-block:18px}dialog b{display:block;margin-bottom:4px}
     #turn-report{font-size:13px}
     .net-bar{text-align:center;background:#ffdd82;padding:8px;margin-bottom:12px;border:2px solid;border-radius:12px;font-weight:700}
     .net-bar button{margin-left:10px;text-decoration:underline}
-  .pause-tools{display:flex;justify-content:center;margin:0 auto 10px}
+  .pause-tools,.watch-bar{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:12px;margin:0 auto 14px}
+.watch-bar{justify-content:space-between;font-size:15px}
+.watch-bar .win-btn,#btn-watch,#copy-watch{font-size:15px;background:var(--paper)}
+#btn-watch{gap:7px;padding-inline:8px}
 .pause-tools .win-btn{background:var(--lime);font-size:16px;min-height:44px}
 .paused{max-width:680px;margin:3vh auto;overflow-wrap:anywhere}
 .paused .go{margin-top:20px;max-width:360px}
@@ -973,6 +976,9 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
 
   let peer = null;
   let hostConn = null; // on client: connection to host
+  const watching=()=>appState.mode==='client'&&appState.identity?.watch===true;
+  const joinMessage=identity=>identity.watch?{type:'WATCH'}:
+    {type:'JOIN',playerId:identity.id,name:identity.name,key:identity.key};
   const clientConns = Object.create(null); // on host: peerId -> DataConnection
   let timerInterval = null;
   let botActionTimeout = null;
@@ -1072,7 +1078,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     return p && [p.gameId,p.round,p.phase,p.myIceAnswersCount,p.myResponsesCount,p.currentMatchup?.id].join('|');
   }
   function saveTab(){
-    if(leaving||rejected||appState.mode==='landing')return;
+    if(leaving||rejected||appState.mode==='landing'||watching())return;
     try{
       if(typeof window==='undefined'||!window.location)return;
       const a=appState;
@@ -1160,6 +1166,11 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
   }
   function restoreTab(r){
     const requested=new URLSearchParams(location.search).get('room')?.toUpperCase();
+    // A watch link takes precedence over any saved player in this browser.
+    if(!r&&/^[A-Z0-9]{4}$/.test(requested||'')&&new URLSearchParams(location.search).get('watch')==='1'){
+      joinRoomP2P(requested,'',false,false,true);
+      return true;
+    }
     if(!r){
       try{r=JSON.parse(sessionStorage.getItem(snapshotKey))}catch{}
       if(r?.persisted)r=savedRoom(resumePrefix+r.mode+':'+r.room);
@@ -1207,7 +1218,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     const a=appState;
     reconnecting=!!a._clientMeta||reconnecting;
     usingBackup=usingBackup||backupMode;
-    if(!resumeDraft&&a._clientMeta)resumeDraft={step:stepOf(a._clientMeta),ui:structuredClone(a.ui)};
+    if(!watching()&&!resumeDraft&&a._clientMeta)resumeDraft={step:stepOf(a._clientMeta),ui:structuredClone(a.ui)};
     a.peerStatus='error';a.peerError=message;
     destroyPeer();
     if(reconnecting&&document.hidden)deferRetry();
@@ -1267,8 +1278,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     d.switching=Date.now();
     record(routeName(next.peer)+'.switch',Date.now()-lastContact);
     hostConn=next;
-    const player=appState.identity;
-    next.send({type:'JOIN',playerId:player.id,name:player.name,key:player.key});
+    next.send(joinMessage(appState.identity));
     // A delayed STATE_SYNC can be recovered by PING without resending the answer.
     setTimeout(()=>{
       if(discovery===d&&d.switching&&hostConn===next)reconnectClient('Нет подтверждения от ведущего.');
@@ -1461,9 +1471,9 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       location.replace(url.href);
     };
   }
-  function inviteUrl(){
-    return location.origin+location.pathname+'?room='+appState.roomCode+(backupMode?'&via=mqtt':'')+(buildQuery?'&'+buildQuery:'')+
-      (invitation?'#ticket='+encodeURIComponent(invitation):'');
+  function inviteUrl(watch=false){
+    return location.origin+location.pathname+'?room='+appState.roomCode+(watch?'&watch=1':'')+(backupMode?'&via=mqtt':'')+(buildQuery?'&'+buildQuery:'')+
+      (appState.mode==='host'&&invitation?'#ticket='+encodeURIComponent(invitation):'');
   }
   // Only public, browser-scoped values. Never insert an account secret.
   const meteredApp='__METERED_APP__';
@@ -1628,7 +1638,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
           const c=session(id);
           clientConns[c.peer]=c;
           const greet=()=>{
-            if(alive()&&clientConns[c.peer]===c&&!c.playerId)c.send({type:'HELLO',marker});
+            if(alive()&&clientConns[c.peer]===c&&!c.playerId&&!c.viewer)c.send({type:'HELLO',marker});
           };
           greet();
           for(const delay of [1200,3500,7500])setTimeout(greet,delay);
@@ -1645,7 +1655,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
           }else if(msg?.type==='HELLO'&&appState.peerStatus==='connecting'&&(!hostConn||hostConn.peer===key)){
             hostConn ||= session(id);
             hostConn.marker=msg.marker;hostConn.remoteId=id;
-            hostConn.send({type:'JOIN',playerId:identity.id,name:identity.name,key:identity.key});
+            hostConn.send(joinMessage(identity));
           }else if(msg?.type==='HELLO'&&hostConn?.peer!==key&&hostConn?.remoteId===id&&
                    hostConn.marker&&msg.marker===hostConn.marker&&active.standby?.peer!==key){
             // Only reuse a second channel from the same host instance and Trystero peer.
@@ -1878,13 +1888,14 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     render();
   }
 
-  async function joinRoomP2P(code, name, alternate=false, resume=false) {
+  async function joinRoomP2P(code, name, alternate=false, resume=false, watch=false) {
     const cleanCode = (code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
-    if(!resume){
+    if(resume)watch=watching();
+    if(!resume&&!watch){
       const saved=savedRoom(resumePrefix+'client:'+cleanCode);
       if(saved&&restoreTab(saved))return;
     }
-    let cleanName=(name||'').trim().slice(0,18);
+    let cleanName=watch?'Зритель':(name||'').trim().slice(0,18);
     if(!cleanName)try{cleanName=JSON.parse(sessionStorage.getItem('sobes:'+cleanCode))?.name}catch{}
     cleanName=cleanName||'Игрок';
     if (cleanCode.length !== 4) {
@@ -1893,7 +1904,15 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       return;
     }
 
-    if(!resume)forgetTab();
+    if(!resume){
+      forgetTab();
+      if(watch){
+        const url=new URL(location.href);
+        url.searchParams.set('room',cleanCode);
+        url.searchParams.set('watch','1');
+        history.replaceState(null,'',url);
+      }
+    }
     destroyPeer();
     appState.mode = 'client';
     beginAttempt(resume?'client.retry':'client.join');
@@ -1904,14 +1923,14 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     resetGameToLobby();
     appState._clientMeta=null;appliedRevision=0;
     const storageKey='sobes:'+cleanCode;
-    let identity=resume?appState.identity:null;
+    let identity=watch?{watch:true,name:cleanName}:resume?appState.identity:null;
     if(!identity)try{identity=JSON.parse(sessionStorage.getItem(storageKey))}catch{}
     if(!identity || identity.name!==cleanName){
       identity={name:cleanName,id:'pl_'+crypto.randomUUID().slice(0,8),key:Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('')};
 
     }
     appState.identity=identity;
-    appState.myPlayerId=identity.id;
+    appState.myPlayerId=identity.id||null;
     appState.peerStatus = 'connecting';
     appState.peerError = '';
     render();
@@ -1938,11 +1957,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
         hostConn.on('open', () => {
           if(peer!==clientPeer)return;
           logPair(hostConn.peerConnection);
-          sendToHost({
-            type: 'JOIN',
-            playerId: appState.myPlayerId,
-            name: appState.myName,key:identity.key,
-          });
+          hostConn.send(joinMessage(identity));
           SFX.submit();
 
         });
@@ -1969,6 +1984,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
 
 
   function sendToHost(msg) {
+    if(watching())return;
     const g=appState.game, id=appState.myPlayerId;
     msg.round=g.round;
     msg.slot=g.phase==='icebreaker'
@@ -1978,17 +1994,15 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       handleHostIncoming(null, msg);
       return;
     }
-    if(msg.type!=='JOIN'){
-      if(queued)return;
-      msg.gameId=appState._clientMeta?.gameId;
-      queued={step:stepOf(appState._clientMeta),msg};
-      queuedSent=queued.sentAt=Date.now();updatePendingButtons();saveTab();
-    }
+    if(queued)return;
+    msg.gameId=appState._clientMeta?.gameId;
+    queued={step:stepOf(appState._clientMeta),msg};
+    queuedSent=queued.sentAt=Date.now();updatePendingButtons();saveTab();
     if(hostConn?.open)try{hostConn.send(msg);return}catch{}
     reconnectClient('Не удалось отправить ответ.');
   }
 
-  function buildPersonalizedPayload(playerId) {
+  function sharedPayload() {
     const g = appState.game;
     const cfg = ROUND_CONFIG[g.round];
     return {
@@ -2007,6 +2021,15 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
           ? (g.responses[p.id] && g.responses[p.id].length >= 2)
           : (g.responses[p.id] && g.responses[p.id].length >= cfg.interviewCount),
       })),
+      matchupIdx: g.currentMatchupIdx,
+      matchupTotal: g.matchups.length,
+    };
+  }
+
+  function buildPersonalizedPayload(playerId) {
+    const g=appState.game;
+    return {
+      ...sharedPayload(),
       myPrompts: g.icebreakerPrompts[playerId] || [],
       myIceAnswersCount: (g.icebreakerAnswers[playerId] || []).length,
       myBank: g.wordBanks[playerId] || [],
@@ -2014,14 +2037,36 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       statementPair: g.statementPair,
       myResponsesCount: (g.responses[playerId] || []).length,
       currentMatchup: g.phase === 'voting' ? g.matchups[g.currentMatchupIdx] || null : null,
-      matchupIdx: g.currentMatchupIdx,
-      matchupTotal: g.matchups.length,
       lastRoundDeltas: g.lastRoundDeltas,
     };
   }
 
+  // Only public screen data. Never forward a player's bank, keys or ballot.
+  function screenPayload(){
+    const g=appState.game,p=sharedPayload();
+    p.viewer=true;
+    p.timerSeconds=appState.timerSeconds;
+    p.players.forEach((player,i)=>{player.connected=!!g.players[i].connId});
+    if(g.phase==='response'&&g.round===3)p.statementPair=g.statementPair;
+    if(g.phase==='round_results'||g.phase==='final_results')p.lastRoundDeltas=g.lastRoundDeltas;
+    const m=g.phase==='voting'&&g.matchups[g.currentMatchupIdx];
+    if(m){
+      const votes=Object.values(m.votes);
+      p.currentMatchup={
+        id:m.id,prompt:m.prompt,isFinal:m.isFinal,statementA:m.statementA,statementB:m.statementB,
+        tallied:m.tallied,voteCount:votes.length,eligibleCount:g.players.filter(x=>mayVote(m,x.id)).length,
+        contenders:m.contenders.map(c=>({
+          text:c.text,textB:c.textB,
+          ...(m.tallied?{name:c.name,emoji:c.emoji,cuts:c.cuts,cutsB:c.cutsB,
+            count:votes.filter(id=>id===c.playerId).length}:{})
+        }))
+      };
+    }
+    return p;
+  }
+
   function sendSnapshot(conn,id){
-    if(conn?.open)try{conn.send({type:'STATE_SYNC',payload:buildPersonalizedPayload(id)})}catch{}
+    if(conn?.open)try{conn.send({type:'STATE_SYNC',payload:conn.viewer?screenPayload():buildPersonalizedPayload(id)})}catch{}
   }
   function broadcastState() {
     const g=appState.game;
@@ -2030,12 +2075,27 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     if(!appState.isLocalDemo)for(const p of g.players){
       if(!p.isBot&&p.connId)sendSnapshot(clientConns[p.connId],p.id);
     }
+    for(const c of Object.values(clientConns))if(c.viewer)sendSnapshot(c);
     render();
   }
 
   function handleHostIncoming(conn, data) {
     if (!data || !data.type) return;
     const g = appState.game;
+
+    // Bind this channel to read-only access for its entire lifetime.
+    if(conn&&!conn.playerId&&data.type==='WATCH'){
+      conn.viewer=true;
+      sendSnapshot(conn);
+      return;
+    }
+    if(conn?.viewer){
+      if(data.type==='PING'){
+        try{conn.send({type:'PONG',revision:g.revision,seconds:g.timeLeft})}catch{}
+        if(data.revision!==(g.revision||0)||data.paused!==!!g.paused)sendSnapshot(conn);
+      }
+      return;
+    }
 
     const reject = reason => conn?.send({type:'REJECT',reason});
     if (data.type === 'JOIN') {
@@ -2161,6 +2221,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     }
 
     if(msg?.type!=='STATE_SYNC'||!msg.payload)return;
+    if(watching()!==!!msg.payload.viewer)return;
     if(msg.payload.revision&&msg.payload.revision<appliedRevision)return;
     if(discovery?.switching){
       record(routeName(hostConn.peer)+'.switched',Date.now()-discovery.switching);
@@ -2168,7 +2229,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     }
     appState.peerStatus='ready';connectionUntil=0;
     if(!appState._clientMeta)record(routeName(hostConn?.peer)+'.ready',Date.now()-attemptStart);
-    if(!appState._clientMeta)try{sessionStorage.setItem('sobes:'+appState.roomCode,JSON.stringify(appState.identity))}catch{}
+    if(!watching()&&!appState._clientMeta)try{sessionStorage.setItem('sobes:'+appState.roomCode,JSON.stringify(appState.identity))}catch{}
     const p = msg.payload;
     if(p.myIceAnswersCount>appState._clientMeta?.myIceAnswersCount)appState.ui.iceDraft='';
     if(p.myResponsesCount>appState._clientMeta?.myResponsesCount)resetLocalComposer();
@@ -2183,14 +2244,18 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     appState.game.grace=!!p.grace;
     appState.game.timeLeft = p.timeLeft;
     appState.game.players = p.players;
-    appState.game.icebreakerPrompts[appState.myPlayerId] = p.myPrompts;
-    appState.game.wordBanks[appState.myPlayerId] = p.myBank;
-    appState.game.interviewPrompts[appState.myPlayerId] = p.myInterviews;
     appState.game.statementPair = p.statementPair;
     appState.game.matchups = p.currentMatchup ? [p.currentMatchup] : [];
     appState.game.currentMatchupIdx = 0;
     appState.game.lastRoundDeltas = p.lastRoundDeltas || {};
     appState._clientMeta = p;
+    if(watching()){
+      retryOnWake=false;retries=0;reconnecting=false;
+      render();acknowledgeState(p);return;
+    }
+    appState.game.icebreakerPrompts[appState.myPlayerId] = p.myPrompts;
+    appState.game.wordBanks[appState.myPlayerId] = p.myBank;
+    appState.game.interviewPrompts[appState.myPlayerId] = p.myInterviews;
     if(editing){saveTab();acknowledgeState(p);return;}
 
 
@@ -2312,7 +2377,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       updateTimer(Math.max(0,Math.ceil((deadline-Date.now())/1000)));
       if(appState.game.timeLeft>0)saveTab();
       for(const c of Object.values(clientConns)){
-        try{if(c.open && c.playerId)c.send({type:'CLOCK',revision:appState.game.revision,seconds:appState.game.timeLeft})}catch{}
+        try{if(c.open && (c.playerId||c.viewer))c.send({type:'CLOCK',revision:appState.game.revision,seconds:appState.game.timeLeft})}catch{}
       }
       if (appState.game.timeLeft <= 0) {
         clearInterval(timerInterval);
@@ -2828,7 +2893,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
   // =========================================================================
   function renderQRIfNeeded() {
     const container = document.getElementById('qr-container');
-    if (!container || appState.isLocalDemo || appState.mode !== 'host' || appState.game.phase !== 'lobby') return;
+    if (!container || appState.isLocalDemo || (appState.mode !== 'host'&&!watching()) || appState.game.phase !== 'lobby') return;
     if (!appState.roomCode || appState.peerStatus!=='ready') return;
     const joinUrl=inviteUrl();
     if (qrRenderedForCode === joinUrl && container.children.length > 0) return;
@@ -2997,7 +3062,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     const key=[stage,step,!!m?.tallied,!!g.paused,!!g.grace,mode==='client'?appState.peerStatus:''].join('|');
     const now=performance.now(),prev=scene,changed=key!==prev?.key;
     const fresh=stage!==prev?.stage,active=!g.paused&&!g.grace;
-    if(fresh&&mode==='host'&&g.phase!=='lobby')window.scrollTo(0,0);
+    if(fresh&&(mode==='host'||watching())&&g.phase!=='lobby')window.scrollTo(0,0);
     const entering=fresh&&active&&(mode!=='client'||appState.peerStatus==='ready');
     const ready=new Set(),people=root.querySelectorAll('.roster .person');
     const picked=!!root.querySelector('.vt-picked'),bonus=!!root.querySelector('.ph-bonus');
@@ -3125,7 +3190,8 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     saveTab();
     const previousScroll=document.getElementById('word-bank')?.scrollTop||0;
     const root = document.getElementById('app-root');
-    const pad=appState.mode==='client'||(appState.mode==='landing'&&/^[a-z0-9]{4}$/i.test(new URLSearchParams(location.search).get('room')||''));
+    const viewer=watching()&&appState.peerStatus==='ready';
+    const pad=(appState.mode==='client'&&!viewer)||(appState.mode==='landing'&&/^[a-z0-9]{4}$/i.test(new URLSearchParams(location.search).get('room')||''));
     document.documentElement.classList.toggle('pad',pad);
     buildComparison();
     document.getElementById('btn-home-nav').innerHTML=icon('logo',32)+'СОБЕС!';
@@ -3136,7 +3202,13 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       root.innerHTML = renderLanding();
     } else if (appState.mode === 'host') {
       const g=appState.game;
-      root.innerHTML = g.paused?pauseView(true):((canPause(g)?'<div class="pause-tools"><button class="win-btn" id="btn-pause">Ⅱ Пауза</button></div>':'')+renderHostView());
+      const pause=!g.paused&&canPause(g)?'<button class="win-btn" id="btn-pause">Ⅱ Пауза</button>':'';
+      const share=!appState.isLocalDemo&&g.phase!=='lobby'?watchLink():'';
+      root.innerHTML=(pause||share?'<div class="pause-tools">'+pause+share+'</div>':'')+(g.paused?pauseView(true):renderHostView());
+    } else if(viewer){
+      root.innerHTML=`<div class="watch-bar"><b>Только просмотр · ${escapeHtml(appState.roomCode)}</b>
+        <button id="leave-watch" class="win-btn">Выйти</button></div>`+
+        (appState.game.paused?pauseView(false):renderHostView());
     } else {
       root.innerHTML = `<header class="pad-head"><b>СОБЕС!</b><span>${escapeHtml(appState.myName)} · ${escapeHtml(appState.roomCode)}</span><button id="pad-motion" aria-haspopup="dialog"></button><button aria-label="Звук" id="pad-sound">${soundIcon()}</button></header>`+renderClientView();
       bindMotion(document.getElementById('pad-motion'));
@@ -3178,7 +3250,13 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[key]}</svg>`;
   }
   function soundIcon(){return icon(isMuted?'mute':'sound')}
+  function watchLink(){
+    return `<button class="win-btn copy" id="copy-watch" ${appState.peerStatus==='ready'?'':'disabled'}
+      data-url="${escapeHtml(inviteUrl(true))}">${icon('copy',18)} Ссылка для зрителей</button>`;
+  }
+
   function renderLanding() {
+    const watch=`<button class="win-btn" id="btn-watch">${icon('screen')} Смотреть экран ведущего</button>`;
     const code=(new URLSearchParams(location.search).get('room')||'').toUpperCase();
     const invited=/^[A-Z0-9]{4}$/.test(code);
     let previous='';
@@ -3190,6 +3268,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       <h1>Комната ${code}</h1>
       <input id="input-join-code" type="hidden" value="${code}">
       ${name}<button class="win-btn go" id="btn-join-game">Войти в игру ${icon('arrow')}</button>
+        ${watch}
       <a href="${escapeHtml(location.pathname)}">Другая комната</a></div></section>`;
     return `${resumeButtons()}<section class="hero">
       <div class="intro"><span class="tag tilted">3–10 игроков · 3 раунда</span>
@@ -3208,6 +3287,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
           <h2>${icon('phone',30)}Игрок</h2>
           <div class="fields"><label class="field">Код комнаты<input id="input-join-code" maxlength="4" value="${escapeHtml(appState.ui.joinCodeInput||'')}" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD"></label>${name}</div>
           <button class="win-btn go" id="btn-join-game">Войти в игру ${icon('arrow')}</button>
+        ${watch}
         </section>
       </div>
       <div class="try"><button id="btn-start-demo">${icon('bot')} Сыграть с ботами</button></div>`;
@@ -3215,12 +3295,22 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
 
   function roster(players){
     return `<div class="roster">${players.map(p=>`<div class="person" style="--person:${AVATAR_COLORS[p.colorIdx].chip}">
-      <span class="face">${p.emoji}</span><div><b>${escapeHtml(p.name)}</b><small>${p.isBot?'Бот':p.isHostLocal?'Это ты':p.connId?'В игре · '+(p.connId.startsWith('nostr-')?'Nostr':p.connId.startsWith('alt-')?'MQTT':'PeerJS'):'Нет связи'}</small></div>
-      ${!p.isHostLocal?`<button data-kick="${escapeHtml(p.id)}" aria-label="Убрать игрока ${escapeHtml(p.name)}">×</button>`:''}</div>`).join('')}</div>`;
+      <span class="face">${p.emoji}</span><div><b>${escapeHtml(p.name)}</b><small>${p.isBot?'Бот':p.isHostLocal?'Это ты':p.connected?'В игре':p.connId?'В игре · '+(p.connId.startsWith('nostr-')?'Nostr':p.connId.startsWith('alt-')?'MQTT':'PeerJS'):'Нет связи'}</small></div>
+      ${!watching()&&!p.isHostLocal?`<button data-kick="${escapeHtml(p.id)}" aria-label="Убрать игрока ${escapeHtml(p.name)}">×</button>`:''}</div>`).join('')}</div>`;
   }
 
   function renderHostLobby(){
     const g=appState.game, n=g.players.length, demo=appState.isLocalDemo,ready=appState.peerStatus==='ready';
+    if(watching()){
+      const seconds=appState._clientMeta.timerSeconds;
+      return `<div class="lobby">
+        <section class="sheet ticket"><div class="cap">Сканируй с телефона</div>
+          <div id="qr-container"></div><div class="roomcode">${appState.roomCode}</div></section>
+        <section class="sheet waiting"><h2>Кандидаты <small>${n}/10</small></h2>
+          ${n?roster(g.players):`<div class="empty">${getMascotSVG(110)}<b>Ждём игроков</b></div>`}
+          <p class="note">${seconds?'Разминка · '+seconds+' с':'Без таймера'} · Ждём начала игры</p>
+        </section></div>`;
+    }
     const missing=3-g.players.filter(p=>p.isHostLocal||p.isBot||p.connId).length;
     return `<div class="lobby">
       <section class="sheet ticket">
@@ -3229,6 +3319,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
           <div id="qr-container">${ready?'':appState.peerStatus==='error'?'Нет связи':'Создаём комнату…'}</div>
           <div class="roomcode">${appState.roomCode}</div>
           <button class="win-btn copy" id="btn-copy-link" ${ready?'':'disabled'} data-url="${escapeHtml(inviteUrl())}">${icon('copy',18)} Скопировать ссылку</button>
+          ${watchLink()}
           ${appState.peerStatus==='error'?`<p class="err">${escapeHtml(appState.peerError)}</p><button class="win-btn" id="restart-host">Подключиться снова</button>`:''}
           <p class="net">${ready?escapeHtml(backupMode&&g.players.some(p=>!p.isBot&&p.connId)?'Резервный вход · Телефон подключён':backupMode?'Резервный вход · Ждём подключения телефона':networkLabel):''}${invitation?' · Вход по QR или ссылке':''}</p>
           <div class="net-tools">${!backupMode?'<button id="alternate">Резервное подключение</button>':''}${relayButton()}</div>`}
@@ -3294,25 +3385,25 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       ${g.timeLeft?'<b>Осталось <span data-clock>'+g.timeLeft+'с</span></b>':''}
       ${host?`${people.length?`<div id="pause-sync" aria-live="polite">${confirmationList()}</div>`:''}
         <button id="btn-resume" class="win-btn go" ${!appState.isLocalDemo&&appState.peerStatus!=='ready'?'disabled':''}>▶ Продолжить</button>`:
-        '<p>Ждём ведущего. Твой прогресс сохранён.</p>'}
+        watching()?'<p>Ждём ведущего.</p>':'<p>Ждём ведущего. Твой прогресс сохранён.</p>'}
     </section>`;
   }
   function renderHostView(){
     const g=appState.game, ice=g.phase==='icebreaker';
     if(g.phase==='lobby')return renderHostLobby();
     if(g.grace)return '<section class="sheet stage" data-grace role="status"><h2>Время вышло</h2><p>Собираем последние ответы…</p></section>';
-    if(g.phase==='voting')return renderVotingView(true);
-    if(g.phase==='round_results')return renderRoundResults(true);
-    if(g.phase==='final_results')return renderFinalResults(true);
-    const skip='<button class="win-btn" id="btn-host-skip">Завершить этап</button>';
+    if(g.phase==='voting')return renderVotingView(!watching());
+    if(g.phase==='round_results')return renderRoundResults(!watching());
+    if(g.phase==='final_results')return renderFinalResults(!watching());
+    const skip=watching()?'':'<button class="win-btn" id="btn-host-skip">Завершить этап</button>';
     if(appState.isLocalDemo)return (ice?renderIcebreakerComposer():renderResponseComposer())+`<div class="try">${skip}</div>`;
-    const cfg=ROUND_CONFIG[g.round],done=p=>ice?g.icebreakerAnswers[p.id]?.length>=cfg.icebreakerCount:g.responses[p.id]?.length>=cfg.interviewCount;
+    const cfg=ROUND_CONFIG[g.round],done=p=>watching()?(ice?p.doneIce:p.doneResp):ice?g.icebreakerAnswers[p.id]?.length>=cfg.icebreakerCount:g.responses[p.id]?.length>=cfg.interviewCount;
     return `<section class="sheet stage">
       <div class="cap">Раунд ${g.round} / 3 · ${ice?'Разминка':cfg.isFinal?'Финал':'Собеседование'} ${g.timeLeft>0?`<span data-clock>${g.timeLeft}с</span>`:''}</div>
       ${getMascotSVG(101)}
       <h2>${ice?'Пишите на телефонах':cfg.isFinal?'Закончите обе фразы':'Соберите ответ из чужих слов'}</h2>
       <p>${ice?'Напишите минимум пять слов на каждый вопрос. Ваши слова достанутся другим кандидатам.':cfg.isFinal?escapeHtml(g.statementPair.a)+' … / '+escapeHtml(g.statementPair.b)+' …':'Используйте слова всех авторов и получите ещё '+cfg.rainbowBonus+' очков.'}</p>
-      <div class="roster">${g.players.map(p=>`<div class="person ${done(p)?'done':''}"><span class="face">${p.emoji}</span><div><b>${escapeHtml(p.name)}</b><small>${done(p)?'Готово ✓':(!p.isBot&&!p.connId)?'Нет связи':'Пишет…'}</small></div></div>`).join('')}</div>
+      <div class="roster">${g.players.map(p=>`<div class="person ${done(p)?'done':''}"><span class="face">${p.emoji}</span><div><b>${escapeHtml(p.name)}</b><small>${done(p)?'Готово ✓':(!p.isBot&&!p.connId&&!p.connected)?'Нет связи':'Пишет…'}</small></div></div>`).join('')}</div>
       <b>Готовы ${g.players.filter(done).length} из ${g.players.length}</b>${skip}
     </section>`;
   }
@@ -3473,13 +3564,13 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     const g=appState.game, m=g.matchups[g.currentMatchupIdx];
     if(!m)return '<div class="win-window vt-view">Готовим ответы…</div>';
     const me=appState.myPlayerId;
-    const screen=isHost&&!appState.isLocalDemo;
+    const screen=watching()||(isHost&&!appState.isLocalDemo);
     const myVote=screen?null:m.votes[me];
     const voted=!!myVote||appState.ui.hasVotedMatchupId===m.id||(!isHost&&queued?.msg.matchupId===m.id);
-    const eligible=g.players.filter(p=>mayVote(m,p.id));
+    const eligible=watching()?m.eligibleCount:g.players.filter(p=>mayVote(m,p.id)).length;
     const canVote=!screen&&!m.tallied&&!voted&&mayVote(m,me);
-    const votes=Object.values(m.votes);
-    const counts=m.contenders.map(c=>votes.filter(id=>id===c.playerId).length);
+    const votes=Object.values(m.votes||{});
+    const counts=m.contenders.map(c=>watching()?(c.count||0):votes.filter(id=>id===c.playerId).length);
     const max=Math.max(0,...counts);
     const draw=counts.filter(n=>n===max).length>1;
     const current=(isHost?g.currentMatchupIdx:appState._clientMeta.matchupIdx)+1;
@@ -3524,7 +3615,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
         <footer class="vt-strip">
           <div class="vt-status" role="status">
             <strong>${status}</strong>
-            ${m.tallied?'':`<span>Голосов ${votes.length} из ${eligible.length}</span>`}
+            ${m.tallied?'':`<span>Голосов ${watching()?m.voteCount:votes.length} из ${eligible}</span>`}
           </div>
           ${isHost&&!g.paused?(m.tallied?`<button id="btn-next-matchup" class="win-btn vt-next">${next} →</button>`:
             '<button id="btn-force-tally" class="win-btn vt-quiet">Завершить досрочно</button>'):''}
@@ -3644,6 +3735,10 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       joinRoomP2P(c, n);
     };
 
+    if(q('btn-watch'))q('btn-watch').onclick=()=>joinRoomP2P(inCode.value,'',false,false,true);
+    if(q('leave-watch'))q('leave-watch').onclick=quit;
+    if(q('copy-watch'))q('copy-watch').onclick=()=>copyText(q('copy-watch').dataset.url);
+
     // Lobby
     if(q('send-log'))q('send-log').onclick=shareReport;
     if(q('retry'))q('retry').onclick=()=>connectOnce(()=>{retries=0;retryClient()});
@@ -3651,6 +3746,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
     const btnBack = q('btn-back-menu');
     if(btnBack)btnBack.onclick=quit;
 
+    if(watching())return;
     if(q('alternate'))q('alternate').onclick=()=>connectOnce(()=>startBackup());
     if(q('restart-host'))q('restart-host').onclick=()=>connectOnce(()=>startHostP2P(true));
     if(q('check-turn'))q('check-turn').onclick=async()=>{
@@ -3679,7 +3775,7 @@ html[data-motion=off] :is(#btn-motion,#pad-motion) svg{background:var(--paper)}
       el.onclick = () => {
         appState.timerSeconds = Number(el.dataset.timer);
         SFX.click();
-        render();
+        broadcastState();
       };
     });
 

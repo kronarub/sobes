@@ -191,6 +191,115 @@ async function effects(p){
   assert.equal(await p.locator('[data-tray-idx]').count(),2);
 }
 
+// Exercise separate tabs without contacting a live signaling service. Only
+// replace PeerJS transport, keeping the real join, snapshots, UI and storage.
+async function spectator(host){
+  const ctx=host.context(),base='https://sobes.test/';
+  const html=require('node:path').resolve(process.env.TEST_DIR||'.','index.html');
+  await ctx.route('**/*',route=>route.request().isNavigationRequest()
+    ?route.fulfill({path:html,contentType:'text/html'}):route.abort());
+  await ctx.addInitScript(()=>{
+    class Events{
+      on(name,fn){this[name+'Handler']=fn}
+      emit(name,data){this[name+'Handler']?.(data)}
+    }
+    window.Peer=class extends Events{
+      constructor(id){
+        super();
+        this.id=id;
+        this.bus=new BroadcastChannel('sobes-test');
+        this.links=new Map();
+        this.bus.onmessage=({data:{to,from,body}})=>{
+          if(to!==id)return;
+          if(body==='connect'){
+            const conn=this.link(from);
+            this.emit('connection',conn);
+            conn.emit('open');
+            conn.send('ready');
+          }else if(body==='ready')this.links.get(from).emit('open');
+          else this.links.get(from)?.emit('data',body);
+        };
+        queueMicrotask(()=>this.emit('open'));
+      }
+      link(peer){
+        const c=new Events();
+        c.peer=peer;c.open=true;
+        c.send=body=>this.bus.postMessage({to:peer,from:this.id,body});
+        this.links.set(peer,c);
+        return c;
+      }
+      connect(peer){const c=this.link(peer);c.send('connect');return c}
+      destroy(){this.bus.close()}
+    };
+  });
+  const errors=[];
+  const tab=async url=>{
+    const p=await ctx.newPage();
+    p.setDefaultTimeout(7500);
+    p.on('pageerror',err=>errors.push(err.message));
+    await p.emulateMedia({reducedMotion:'reduce'});
+    await p.goto(url);
+    return p;
+  };
+  await freeze(host);
+  await host.emulateMedia({reducedMotion:'reduce'});
+  await host.goto(base);
+  await host.click('#btn-create-host');
+  await host.waitForSelector('#copy-watch:enabled');
+  const code=await host.textContent('.roomcode');
+  const link=await host.getAttribute('#copy-watch','data-url');
+  assert.equal(new URL(link).searchParams.get('watch'),'1');
+  const phone=await tab(await host.getAttribute('#btn-copy-link','data-url'));
+  await phone.fill('#input-join-name','Саша');
+  await phone.click('#btn-join-game');
+  await phone.locator('.stage').filter({hasText:'Привет'}).waitFor();
+  const viewer=await tab(base);
+  await viewer.fill('#input-join-code',code);
+  await viewer.click('#btn-watch');
+  const readOnly=async p=>{
+    await p.waitForSelector('#leave-watch');
+    assert.equal(await p.locator('#app-root button:not(#leave-watch):not(#btn-back-menu),#app-root input').count(),0);
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
+  };
+  await readOnly(viewer);
+  for(let i=0;i<2;i++)await host.click('#btn-add-bot');
+  await viewer.locator('.person').nth(2).waitFor();
+  assert.equal(await host.locator('.person').count(),3);
+  await host.click('#btn-start-game');
+  await phone.waitForSelector('#ice-input');
+  await viewer.waitForSelector('.stage [data-clock]');
+  await host.clock.fastForward(1100);
+  await viewer.locator('[data-clock]').filter({hasText:await host.textContent('[data-clock]')}).waitFor();
+  await host.click('#btn-pause');
+  await viewer.waitForSelector('.paused');
+  await readOnly(viewer);
+  const second=await tab(link);
+  await second.waitForSelector('.paused');
+  await readOnly(second);
+  await host.waitForSelector('[data-sync="ok"]');
+  await host.click('#btn-resume');
+  await host.click('#btn-host-skip');
+  await phone.waitForSelector('.ph-compose');
+  await viewer.reload();
+  await viewer.locator('.stage').filter({hasText:'Соберите ответ'}).waitFor();
+  await readOnly(viewer);
+  await host.click('#btn-host-skip');
+  await viewer.waitForSelector('.vt-question');
+  await readOnly(viewer);
+  assert.deepEqual(await viewer.locator('.vt-answer').allTextContents(),await host.locator('.vt-answer').allTextContents());
+  await host.click('#btn-force-tally');
+  await second.waitForSelector('.vt-paper footer');
+  await readOnly(second);
+  await viewer.click('#leave-watch');
+  await viewer.waitForSelector('#btn-watch');
+  assert(await host.isVisible('#btn-next-matchup'));
+  assert(await phone.isVisible('.vt-view'));
+  host.once('dialog',d=>d.accept());
+  await host.click('#btn-home-nav');
+  await second.waitForSelector('#btn-watch');
+  assert.deepEqual(errors,[]);
+}
+
 async function accessibility(p){
   await p.emulateMedia({reducedMotion:'reduce'});
   await openGame(p);
@@ -217,7 +326,8 @@ async function accessibility(p){
 (async()=>{
   const browser=await launch();
   async function run(name,fn,width=360){
-    const p=await browser.newPage({viewport:{width,height:780}});
+    const ctx=await browser.newContext({viewport:{width,height:780}});
+    const p=await ctx.newPage();
     const errors=[];
     p.on('pageerror',err=>errors.push(err.message));
     p.setDefaultTimeout(7500);
@@ -236,6 +346,7 @@ async function accessibility(p){
   try{
     await run('keyboard',keyboard,320);
     if(process.env.TEST_ENGINE==='webkit')return;
+    await run('spectator',spectator);
     await run('motion-settings',motionSettings,320);
     await run('effects',effects);
     for(const seconds of [60,90,120])await run('automatic-'+seconds,p=>automatic(p,seconds));
