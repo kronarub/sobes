@@ -1,6 +1,6 @@
 'use strict';
 const {checkBuild}=require('./test-support.cjs');
-// MIXED_CHROME=1 node mixed-test.cjs runs all four contexts in Chrome.
+// MIXED_CHROME=1 node mixed-test.cjs runs all five contexts in Chrome.
 const {chromium, firefox, devices} = require('playwright-core');
 const assert = require('node:assert/strict');
 const site = process.env.MIXED_SITE||'https://kronarub.github.io/sobes/';
@@ -45,7 +45,7 @@ async function scoreboard(page){
   return result.map(({name,score,gain,rank})=>({name,rank,score:number(score),gain:gain?number(gain):null}));
 }
 
-async function play(host,players){
+async function play(host,players,viewer){
   const all=[host,...players];
   const activate=(i,element)=>i===1?element.tap():element.click();
   stage='host and QR';
@@ -70,6 +70,16 @@ async function play(host,players){
   assert.equal(new Set(await host.locator('[data-kick]').evaluateAll(nodes=>nodes.map(n=>n.dataset.kick))).size,3);
   console.log('Three distinct players connected without bots');
   await host.click('#btn-start-game:enabled');
+  stage='late spectator over WebRTC';
+  const watchLink=await host.getAttribute('#copy-watch','data-url');
+  assert.equal(new URL(watchLink).searchParams.get('watch'),'1');
+  await viewer.goto(watchLink);
+  await checkBuild(viewer);
+  await viewer.locator('#leave-watch').waitFor();
+  assert.equal(await viewer.locator('.roster .person').count(),3);
+  assert.equal(await viewer.locator('#app-root button:not(#leave-watch),#app-root input').count(),0);
+  all.push(viewer);
+  console.log('Read-only spectator connected after start');
   const totals=new Map(names.map(name=>[name,0]));
   for(let round=1;round<=3;round++){
     const gains=new Map(names.map(name=>[name,0]));
@@ -139,6 +149,8 @@ async function play(host,players){
         assert.equal(new Set(pair.map(s=>s.name)).size,2);
         const texts=await host.locator('.vt-answer p').allTextContents();
         assert.deepEqual(sort(texts),sort(pair.map(s=>s.text)));
+        assert.deepEqual(await viewer.locator('.vt-answer p').allTextContents(),texts);
+        assert.equal(await viewer.locator('[data-vote-target],#btn-force-tally,#btn-pause').count(),0);
         const voter=names.findIndex(name=>!pair.some(s=>s.name===name));
         assert(voter>=0&&!eligible.has(voter));
         eligible.add(voter);
@@ -198,9 +210,10 @@ async function play(host,players){
       assert.equal(row.rank,1+[...totals.values()].filter(v=>v>row.score).length);
     }
     assert.deepEqual(board.map(r=>r.score),[...totals.values()].sort((a,b)=>b-a));
-    for(const page of players)assert.deepEqual(await scoreboard(page),board);
+    for(const page of [...players,viewer])assert.deepEqual(await scoreboard(page),board);
+    assert.equal(await viewer.locator('#btn-play-again,#btn-next-round,#btn-pause').count(),0);
     assert.deepEqual(errors,[]);
-    console.log('Round',round,'exact points and rankings verified across four screens');
+    console.log('Round',round,'exact points and rankings verified across five screens');
   }
 }
 
@@ -211,17 +224,18 @@ async function play(host,players){
     browsers.push(chrome);
     const third=chromeOnly?chrome:await firefox.launch();
     if(!chromeOnly)browsers.push(third);
-    const [host,...players]=await Promise.all([
+    const [host,viewer,...players]=await Promise.all([
+      chrome.newPage(),
       chrome.newPage(),chrome.newPage(),
       chrome.newPage({...devices['Pixel 7']}),
       third.newPage({viewport:{width:375,height:812},hasTouch:true})
     ]);
-    for(const [i,page] of [host,...players].entries()){
+    for(const [i,page] of [host,...players,viewer].entries()){
       page.setDefaultTimeout(45000);
       page.on('pageerror',()=>errors.push(i));
     }
     console.log('Chrome host, Chrome, Chrome Android emulation and',chromeOnly?'Chrome narrow':'Firefox narrow');
-    await play(host,players);
+    await play(host,players,viewer);
   }finally{await Promise.all(browsers.map(b=>b.close()))}
 })().catch(err=>{
   // Browser error messages can include invitation URLs and third-party keys.
